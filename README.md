@@ -30,7 +30,7 @@ Desde la carpeta del proyecto ejecuta `cargo run --locked -- .`. Para trabajar e
 
 ## Publicar una versión
 
-El workflow **Instaladores** construye los cinco paquetes con los scripts de `packaging/`. En cada pull request los construye y los deja como artefactos, sin publicarlos. Para publicar, cambia `version` en `Cargo.toml`, ejecuta `cargo check`, crea el commit y sube un tag con esa versión: `git tag v0.1.0 && git push origin master v0.1.0`.
+El workflow **Instaladores** construye los cinco paquetes con los scripts de `packaging/`. En cada pull request los construye y los deja como artefactos, sin publicarlos. `scripts/publicar.sh probar` sube la rama y abre ese pull request. Con él fusionado, `scripts/publicar.sh 0.1.0` desde `master` cambia la versión, crea el tag y publica el release.
 
 ## Paneles
 

@@ -5,8 +5,7 @@ name: Instaladores
 #   macOS   x64 y arm64  ->  .dmg con Terminal GPUI.app
 #   Windows x64          ->  instalador .exe (NSIS) y .msi (WiX)
 #
-# Publicar: sube `version` en Cargo.toml, ejecuta `cargo check` para actualizar Cargo.lock, haz commit y luego
-#   git tag v0.1.0 && git push origin master v0.1.0
+# Publicar: scripts/publicar.sh 0.1.0, que crea y sube el tag v0.1.0.
 # El tag debe coincidir con la versión. En un pull request o desde «Run workflow» se construye sin publicar y los
 # instaladores quedan como artefactos de la ejecución.
 on:
