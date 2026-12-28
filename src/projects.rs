@@ -5,7 +5,6 @@ use crate::{
 };
 use gpui::prelude::FluentBuilder;
 use serde::{Deserialize, Serialize};
-use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
 
 const STRIP: f32 = 34.;
 
@@ -183,25 +182,18 @@ impl Projects {
         self.show(index, w, cx);
     }
     fn choose(&mut self, here: bool, w: &mut Window, cx: &mut Context<Self>) {
-        let task = cx.background_executor().spawn(async move {
-            let out = Command::new("zenity")
-                .args(["--file-selection", "--directory"])
-                .output()?;
-            // Cancelling is not an error.
-            if !out.status.success() {
-                return Ok(None);
-            }
-            let path = out.stdout.strip_suffix(b"\n").unwrap_or(&out.stdout);
-            let path = Path::new(OsStr::from_bytes(path)).canonicalize()?;
-            anyhow::ensure!(path.is_dir(), "Elige una carpeta");
-            if here {
-                return Ok(Some(path));
-            }
-            Command::new(std::env::current_exe()?).arg(path).spawn()?;
-            anyhow::Ok(None)
-        });
+        let picked = pick_folder(cx);
         cx.spawn_in(w, async move |this, cx| {
-            let result = task.await;
+            let result = picked.await.and_then(|path| {
+                let Some(path) = path else { return Ok(None) };
+                let path = platform::canonical(path)?;
+                anyhow::ensure!(path.is_dir(), "Elige una carpeta");
+                if here {
+                    return Ok(Some(path));
+                }
+                Command::new(platform::launcher()?).arg(path).spawn()?;
+                Ok(None)
+            });
             let _ = this.update_in(cx, |s, w, cx| match result {
                 Ok(Some(path)) => s.open(path, w, cx),
                 Ok(None) => {}
@@ -303,6 +295,31 @@ impl Projects {
         }
     }
 }
+/// Asks for a folder. Cancelling is not an error.
+#[cfg(target_os = "linux")]
+fn pick_folder(cx: &App) -> Task<anyhow::Result<Option<PathBuf>>> {
+    cx.background_executor().spawn(async move {
+        let out = Command::new("zenity")
+            .args(["--file-selection", "--directory"])
+            .output()?;
+        if !out.status.success() {
+            return Ok(None);
+        }
+        let path = out.stdout.strip_suffix(b"\n").unwrap_or(&out.stdout);
+        Ok(Some(platform::path(path)))
+    })
+}
+#[cfg(not(target_os = "linux"))]
+fn pick_folder(cx: &App) -> Task<anyhow::Result<Option<PathBuf>>> {
+    let picked = cx.prompt_for_paths(PathPromptOptions {
+        files: false,
+        directories: true,
+        multiple: false,
+        prompt: Some("Abrir".into()),
+    });
+    cx.foreground_executor()
+        .spawn(async move { Ok(picked.await??.and_then(|paths| paths.into_iter().next())) })
+}
 pub fn window_title(root: &Path) -> String {
     format!("Terminal · {}", root.display())
 }
@@ -325,8 +342,7 @@ fn restore(file: Option<&Path>) -> (Vec<PathBuf>, usize) {
         }
     }
     if open.is_empty() {
-        let folder = std::env::current_dir().and_then(|d| d.canonicalize());
-        open.push(folder.unwrap_or_else(|_| PathBuf::from("/")));
+        open.push(platform::start_folder());
     }
     let active = open.iter().position(|r| Some(r) == current.as_ref());
     (open, active.unwrap_or(0))
@@ -404,7 +420,7 @@ impl Render for Projects {
         }
         root.capture_key_down(cx.listener(|s, e: &KeyDownEvent, w, cx| {
             let k = &e.keystroke;
-            if !(k.modifiers.control && k.modifiers.shift) || k.modifiers.alt {
+            if !(platform::primary(&k.modifiers) && k.modifiers.shift) || k.modifiers.alt {
                 return;
             }
             let count = s.tabs.len();

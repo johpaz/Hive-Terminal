@@ -1,8 +1,8 @@
+use crate::platform;
 use anyhow::{Result, bail};
 use std::{
-    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Stdio,
 };
 #[derive(Default, PartialEq)]
 pub struct Snapshot {
@@ -27,7 +27,7 @@ pub enum Action {
     Push(String, String),
 }
 pub fn run(root: &Path, args: &[&str], path: Option<&Path>) -> Result<Vec<u8>> {
-    let mut cmd = Command::new("git");
+    let mut cmd = platform::command("git");
     cmd.current_dir(root)
         .env("GIT_TERMINAL_PROMPT", "0")
         // Background polling must not take index.lock from git commands in the shells.
@@ -112,7 +112,7 @@ pub fn suggestion(root: &Path) -> String {
         .to_owned()
 }
 fn gh_output(root: &Path, args: &[&str]) -> Result<std::process::Output> {
-    Ok(Command::new("gh")
+    Ok(platform::command("gh")
         .current_dir(root)
         .env("GH_HOST", "github.com")
         .env("GH_PROMPT_DISABLED", "1")
@@ -170,7 +170,7 @@ pub fn toplevel(root: &Path) -> Result<PathBuf> {
     if top.last() == Some(&b'\n') {
         top.pop();
     }
-    Ok(PathBuf::from(std::ffi::OsStr::from_bytes(&top)))
+    Ok(platform::path(&top))
 }
 type Changes = Vec<(String, PathBuf)>;
 fn changes(root: &Path) -> Result<Changes> {
@@ -185,7 +185,7 @@ fn changes(root: &Path) -> Result<Changes> {
         .map(|v| {
             (
                 String::from_utf8_lossy(&v[..2]).into_owned(),
-                PathBuf::from(std::ffi::OsStr::from_bytes(&v[3..])),
+                platform::path(&v[3..]),
             )
         })
         .collect())
@@ -229,7 +229,7 @@ pub fn repos(root: &Path) -> Vec<Repo> {
             .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
             .filter(|e| {
                 let name = e.file_name();
-                !name.as_bytes().starts_with(b".")
+                !name.as_encoded_bytes().starts_with(b".")
                     && !["node_modules", "target", "vendor"]
                         .iter()
                         .any(|n| name == *n)
@@ -259,7 +259,7 @@ pub fn perform(root: &Path, action: Action) -> Result<Snapshot> {
         Action::Refresh => {}
         Action::StageAll(paths) => {
             anyhow::ensure!(!paths.is_empty(), "No hay cambios que preparar");
-            let out = Command::new("git")
+            let out = platform::command("git")
                 .current_dir(root)
                 .args(["--literal-pathspecs", "add", "--"])
                 .args(paths)
@@ -451,7 +451,7 @@ pub fn in_group(state: &str, staged: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{fs, os::unix::fs::PermissionsExt};
+    use std::fs;
 
     #[test]
     fn repo_defaults() {
@@ -462,8 +462,7 @@ mod tests {
     }
     #[test]
     fn finds_nested_repositories() -> Result<()> {
-        let root = std::env::temp_dir()
-            .canonicalize()?
+        let root = platform::canonical(std::env::temp_dir())?
             .join(format!("terminal-repos-{}", std::process::id()));
         for dir in [
             "b",
@@ -482,7 +481,10 @@ mod tests {
         let names = |from: &Path| -> Vec<_> {
             repos(from)
                 .into_iter()
-                .map(|r| r.path.strip_prefix(&root).unwrap().display().to_string())
+                .map(|r| {
+                    let path = r.path.strip_prefix(&root).unwrap().display().to_string();
+                    path.replace('\\', "/")
+                })
                 .collect()
         };
         assert_eq!(names(&root), ["a", "b", "a/x/inner"]);
@@ -568,7 +570,11 @@ mod tests {
         );
         let hook = root.join(".git/hooks/pre-commit");
         fs::write(&hook, "#!/bin/sh\necho blocked >&2\nexit 1\n")?;
-        fs::set_permissions(hook, fs::Permissions::from_mode(0o755))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(hook, fs::Permissions::from_mode(0o755))?;
+        }
         let all = perform(
             &root,
             Action::StageAll(modified.changes.into_iter().map(|(_, p)| p).collect()),

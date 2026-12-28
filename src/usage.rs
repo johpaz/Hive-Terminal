@@ -1,14 +1,22 @@
 //! CPU y memoria de la aplicación y, por separado, de los agentes abiertos en ella.
 use std::{
     collections::{BTreeSet, HashMap},
-    fs,
     time::Instant,
 };
 
-// USER_HZ is fixed at 100 on every Linux architecture this app supports.
-const TICKS_PER_SECOND: f64 = 100.;
+#[cfg(target_os = "linux")]
+#[path = "usage/linux.rs"]
+mod system;
+#[cfg(not(target_os = "linux"))]
+#[path = "usage/other.rs"]
+mod system;
+#[cfg(unix)]
+pub use system::name;
+use system::{Source, TICKS_PER_SECOND};
 
 const APP: &str = "Terminal";
+/// Procesos que abre el navegador integrado.
+const WEB_ENGINE: [&str; 2] = ["WebKit", "msedgewebview2"];
 /// Nombre del proceso y etiqueta de cada agente.
 const AGENTS: [(&str, &str); 5] = [
     ("claude", "Claude"),
@@ -59,20 +67,6 @@ struct Process {
     name: String,
     ticks: u64,
     start: u64,
-}
-fn parse(stat: &str) -> Option<Process> {
-    // The name may contain spaces and parentheses, so split at the last one.
-    let (head, tail) = stat.rsplit_once(')')?;
-    let (pid, name) = head.split_once('(')?;
-    let fields: Vec<_> = tail.split_whitespace().collect();
-    let number = |i: usize| fields.get(i)?.parse::<u64>().ok();
-    Some(Process {
-        pid: pid.trim().parse().ok()?,
-        name: name.to_owned(),
-        parent: number(1)? as u32,
-        ticks: number(11)? + number(12)?,
-        start: number(19)?,
-    })
 }
 /// Sesiones abiertas desde la aplicación, por el PID de su primer proceso.
 #[derive(Default, PartialEq)]
@@ -125,7 +119,8 @@ fn assign(all: Vec<Process>, own: u32) -> (Vec<Owned>, Sessions) {
                 sessions.busy.insert(session.unwrap_or(process.pid));
             }
             pending.push((process.pid, agent, session.or(Some(process.pid))));
-            let browser = parent == own && process.name.starts_with("WebKit");
+            let browser =
+                parent == own && WEB_ENGINE.iter().any(|name| process.name.starts_with(name));
             if let Some(owner) = agent.or(browser.then_some(APP)) {
                 found.push(Owned {
                     process,
@@ -137,39 +132,16 @@ fn assign(all: Vec<Process>, own: u32) -> (Vec<Owned>, Sessions) {
     }
     (found, sessions)
 }
-/// PSS reparte la memoria compartida para no contarla una vez por proceso.
-fn memory(pid: u32) -> u64 {
-    let field = |file: &str, key: &str| -> Option<u64> {
-        fs::read_to_string(format!("/proc/{pid}/{file}"))
-            .ok()?
-            .lines()
-            .find_map(|line| line.strip_prefix(key))?
-            .split_whitespace()
-            .next()?
-            .parse()
-            .ok()
-    };
-    field("smaps_rollup", "Pss:")
-        .or_else(|| field("status", "VmRSS:"))
-        .unwrap_or(0)
-        * 1024
-}
-
 #[derive(Default)]
 pub struct Sampler {
+    source: Source,
     last: Option<(Instant, HashMap<(u32, u64), u64>)>,
 }
 impl Sampler {
     /// La aplicación va primero y después los agentes en uso.
     pub fn sample(&mut self) -> (Vec<Usage>, Sessions) {
         let own = std::process::id();
-        let all = fs::read_dir("/proc")
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter(|e| e.file_name().as_encoded_bytes()[0].is_ascii_digit())
-            .filter_map(|e| parse(&fs::read_to_string(e.path().join("stat")).ok()?))
-            .collect();
+        let all = self.source.processes();
         let now = Instant::now();
         let cores = std::thread::available_parallelism().map_or(1, |n| n.get()) as f64;
         let mut usages: Vec<_> = std::iter::once(APP)
@@ -191,7 +163,7 @@ impl Sampler {
         {
             let usage = usages.iter_mut().find(|u| u.name == owner).unwrap();
             usage.sessions += usize::from(main);
-            usage.memory += memory(process.pid);
+            usage.memory += self.source.memory(process.pid);
             let key = (process.pid, process.start);
             if let Some((then, before)) = &self.last {
                 // A process missing from the previous sample started after it.
@@ -214,13 +186,6 @@ mod tests {
     use super::*;
     use std::time::Duration;
 
-    #[test]
-    fn parses_names_with_parentheses() {
-        let p = parse("42 (a (b) c) S 7 1 1 0 -1 0 0 0 0 0 30 12 0 0 20 0 1 0 999 0").unwrap();
-        assert_eq!((p.pid, p.parent, p.ticks, p.start), (42, 7, 42, 999));
-        assert_eq!(p.name, "a (b) c");
-        assert!(parse("").is_none());
-    }
     #[test]
     fn separates_the_app_from_each_agent() {
         let process = |pid, parent, name: &str| Process {

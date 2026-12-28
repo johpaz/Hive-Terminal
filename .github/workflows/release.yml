@@ -1,0 +1,133 @@
+name: Instaladores
+
+# Construye la app nativa para cada sistema:
+#   Linux   x64 y arm64  ->  .AppImage
+#   macOS   x64 y arm64  ->  .dmg con Terminal GPUI.app
+#   Windows x64          ->  instalador .exe (NSIS) y .msi (WiX)
+#
+# Publicar: scripts/publicar.sh 0.1.0, que crea y sube el tag v0.1.0.
+# El tag debe coincidir con la versión. En un pull request o desde «Run workflow» se construye sin publicar y los
+# instaladores quedan como artefactos de la ejecución.
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: instaladores-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  version:
+    name: Versión
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: El tag coincide con Cargo.toml
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::El tag $GITHUB_REF_NAME no coincide con la versión $version de Cargo.toml"
+            exit 1
+          fi
+
+  build:
+    name: ${{ matrix.key }}
+    needs: version
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { key: linux-x64, runner: ubuntu-24.04, script: packaging/linux/appimage.sh }
+          - { key: linux-arm64, runner: ubuntu-24.04-arm, script: packaging/linux/appimage.sh }
+          - { key: macos-x64, runner: macos-15-intel, script: packaging/macos/package.sh }
+          - { key: macos-arm64, runner: macos-15, script: packaging/macos/package.sh }
+          - { key: windows-x64, runner: windows-2025, script: packaging/windows/package.sh }
+    defaults:
+      run:
+        shell: bash
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '12.0'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Dependencias (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config clang libgtk-3-dev libwebkit2gtk-4.1-dev libwayland-dev libxkbcommon-dev \
+            libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev libfontconfig-dev desktop-file-utils file
+      - name: NSIS y WiX (Windows)
+        if: runner.os == 'Windows'
+        # WiX 5 y no 6 o 7: las posteriores exigen aceptar una licencia de pago para uso comercial.
+        run: |
+          choco install nsis -y --no-progress
+          dotnet tool install --global wix --version 5.0.2
+          echo 'C:\Program Files (x86)\NSIS' >> "$GITHUB_PATH"
+          echo "$USERPROFILE\\.dotnet\\tools" >> "$GITHUB_PATH"
+      - name: Rust estable
+        id: rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          echo "version=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ matrix.key }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ${{ matrix.key }}-${{ steps.rust.outputs.version }}-
+      - name: Pruebas
+        run: cargo test --release --locked
+      - name: Empaquetar
+        run: bash ${{ matrix.script }} dist
+      - name: Sumas de verificación
+        working-directory: dist
+        run: |
+          files=(terminal-gpui_*)
+          (sha256sum "${files[@]}" 2>/dev/null || shasum -a 256 "${files[@]}") | tee "SHA256SUMS-${{ matrix.key }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: terminal-gpui-${{ matrix.key }}
+          if-no-files-found: error
+          path: |
+            dist/terminal-gpui_*
+            dist/SHA256SUMS-*
+
+  release:
+    name: Publicar
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: terminal-gpui-*
+          path: artifacts
+          merge-multiple: true
+      - name: Crear el release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd artifacts
+          sums="$(cat SHA256SUMS-*)"
+          printf '%s\n' "$sums" > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
+            --title "Terminal GPUI $GITHUB_REF_NAME" terminal-gpui_* SHA256SUMS
