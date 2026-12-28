@@ -383,17 +383,67 @@ impl Workspace {
             )
             .child(div().flex_1().min_h_0().overflow_hidden().child(body))
     }
+    #[cfg(target_os = "linux")]
+    fn open_page(&mut self, _: &mut Window, _: &mut Context<Self>) {
+        let title = if self.detached.contains(&Browser) {
+            self.float_title(Browser)
+        } else {
+            projects::window_title(&self.root)
+        };
+        match browser::open(&title, &self.layout.url) {
+            Ok(web) => self.web = Some(web),
+            Err(e) => self.web_error = e.to_string(),
+        }
+    }
+    #[cfg(target_os = "macos")]
+    fn open_page(&mut self, w: &mut Window, _: &mut Context<Self>) {
+        match browser::open(&*w, &self.layout.url) {
+            Ok(web) => self.web = Some(web),
+            Err(e) => self.web_error = e.to_string(),
+        }
+    }
+    /// The page is ready some time later, and by then the user may have moved the
+    /// panel to another window or typed another address.
+    #[cfg(windows)]
+    fn open_page(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let parent = match browser::Parent::of(&*w) {
+            Ok(parent) => parent,
+            Err(e) => {
+                self.web_error = e.to_string();
+                return;
+            }
+        };
+        if self.web_opening == Some(parent) {
+            return;
+        }
+        self.web_opening = Some(parent);
+        let url = self.layout.url.clone();
+        cx.spawn(async move |this, cx| {
+            let page = browser::open(parent, url.clone()).await;
+            let _ = this.update(cx, |s, cx| {
+                if s.web_opening != Some(parent) {
+                    return;
+                }
+                s.web_opening = None;
+                match page {
+                    Ok(web) => {
+                        if s.layout.url != url {
+                            let _ = web.load_url(&s.layout.url);
+                        }
+                        s.web = Some(web);
+                        s.web_visible = false;
+                        s.web_hidden = Some(Instant::now());
+                    }
+                    Err(e) => s.web_error = e.to_string(),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
     fn browser_view(&mut self, r: Rect, w: &mut Window, cx: &mut Context<Self>) -> Div {
         if self.web.is_none() && self.web_error.is_empty() && !self.layout.url.is_empty() {
-            let title = if self.detached.contains(&Browser) {
-                self.float_title(Browser)
-            } else {
-                projects::window_title(&self.root)
-            };
-            match browser::open(&title, &self.layout.url) {
-                Ok(web) => self.web = Some(web),
-                Err(e) => self.web_error = e.to_string(),
-            }
+            self.open_page(w, cx);
         }
         let question = self.agent_question(cx);
         // The page is a window of its own, so it makes room for the question.
@@ -1373,6 +1423,9 @@ impl Render for Workspace {
             // Ctrl+letra sin Shift es del programa que corre en la terminal (Ctrl+S de
             // hiveCode, Ctrl+B de bash/tmux): el workspace solo las toma fuera de una terminal.
             let in_term = matches!(s.active, Term(_));
+            // En macOS la aplicación usa ⌘ y no compite con esos programas.
+            let primary =
+                platform::primary(&k.modifiers) || (k.modifiers.control && k.key == "tab");
             if in_term
                 && k.modifiers.control
                 && !k.modifiers.shift
@@ -1380,11 +1433,7 @@ impl Render for Workspace {
             {
                 return;
             }
-            match (
-                k.modifiers.control,
-                k.modifiers.shift,
-                k.key.to_lowercase().as_str(),
-            ) {
+            match (primary, k.modifiers.shift, k.key.to_lowercase().as_str()) {
                 (true, false, "b") => s.toggle(Files, w, cx),
                 (true, true, "b") => s.toggle(Browser, w, cx),
                 (true, true, "g") => s.toggle(Git, w, cx),

@@ -213,7 +213,12 @@ async fn serve(this: &This, request: &Request, cx: &mut AsyncWindowContext) -> A
         "browser_screenshot" => {
             let full = args["full_page"].as_bool().unwrap_or(false);
             let (url, bytes) = capture(this, full, cx).await?;
-            Ok(vec![quoted(&url, "(captura)"), agent::png(&bytes)])
+            let note = if full && !browser::FULL_CAPTURE {
+                "(captura de la parte visible: en este sistema no se puede capturar la página completa)"
+            } else {
+                "(captura)"
+            };
+            Ok(vec![quoted(&url, note), agent::png(&bytes)])
         }
         _ => Err("Herramienta desconocida".into()),
     }

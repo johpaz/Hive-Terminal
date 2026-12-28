@@ -1,20 +1,36 @@
 # Terminal GPUI
 
-Aplicación local para Fedora con Rust, GPUI, Alacritty y WebKitGTK. La ventana usa XWayland dentro de la sesión GNOME. El navegador se crea al abrir la primera URL.
+Aplicación local para Linux, macOS y Windows con Rust, GPUI y Alacritty. El navegador usa el motor de cada sistema: WebKitGTK, WKWebView o WebView2, y se crea al abrir la primera URL. En Linux la ventana usa XWayland.
+
+## Instalación
+
+Descarga el archivo de tu sistema desde [Releases](https://github.com/johpaz/Hive-Terminal/releases).
+
+| Sistema | Archivo | Primera vez |
+| --- | --- | --- |
+| Linux x64 y arm64 | `.AppImage` | Márcalo como ejecutable con `chmod +x` y ábrelo. Necesita GTK 3, WebKitGTK 4.1 y Zenity de tu distribución; si falta una biblioteca, al abrirlo indica qué instalar. |
+| macOS 12 o posterior, Intel y Apple Silicon | `.dmg` | Arrastra **Terminal GPUI** a Aplicaciones. La aplicación no está notarizada por Apple: si macOS la bloquea, ve a **Ajustes del Sistema › Privacidad y seguridad** y pulsa **Abrir igualmente**. |
+| Windows x64 | `-setup.exe` o `.msi` | Se instala solo para tu usuario. No está firmada: si aparece SmartScreen, pulsa **Más información › Ejecutar de todas formas**. El navegador necesita WebView2, que Windows 11 ya incluye. |
+
+`SHA256SUMS` permite comprobar las descargas.
 
 ## Inicio
 
-Busca **Terminal GPUI** en GNOME o ejecuta `terminal-gpui /ruta/al/proyecto`. El lanzador de escritorio recupera las carpetas que tenías abiertas o, la primera vez, abre la carpeta desde la que se instaló la aplicación.
+Busca **Terminal GPUI** en tu sistema o ejecuta `terminal-gpui /ruta/al/proyecto`. El lanzador de escritorio recupera las carpetas que tenías abiertas o, la primera vez, abre tu carpeta personal, o la del código si usaste `install.sh`.
 
 **Abrir carpeta** añade otro proyecto a la misma ventana. Con más de uno aparece arriba una pestaña por carpeta, y cada una conserva sus shells, agentes, archivos, Git, navegador y paneles. Al cambiar de pestaña, los procesos de las demás siguen en marcha. **●** indica que la carpeta tiene un agente abierto. **×** cierra la carpeta y termina sus sesiones; si hay algún programa en marcha, pide un segundo clic. Al recuperar varias carpetas, cada una abre su shell cuando la muestras por primera vez.
 
 **↗ Ventana** abre una carpeta en una ventana independiente. Las ventanas abiertas así, o con una ruta en la línea de comandos, no se recuerdan al volver a iniciar.
 
-Para instalar o actualizar el binario y el icono en tu cuenta, ejecuta `./install.sh`. El instalador usa Cargo, ImageMagick, desktop-file-utils y gtk-update-icon-cache.
+En Linux, para compilar e instalar el binario y el icono en tu cuenta, ejecuta `./install.sh`. El instalador usa Cargo, ImageMagick, desktop-file-utils y gtk-update-icon-cache.
 
 ## Desarrollo
 
-Desde la carpeta del proyecto ejecuta `cargo run --locked -- .`. Para trabajar en otro repositorio, reemplaza el punto por su ruta o usa **Abrir carpeta**. La compilación usa las bibliotecas de desarrollo GTK 3, WebKitGTK 4.1 y las dependencias gráficas de GPUI. El selector requiere Zenity.
+Desde la carpeta del proyecto ejecuta `cargo run --locked -- .`. Para trabajar en otro repositorio, reemplaza el punto por su ruta o usa **Abrir carpeta**. En Linux la compilación usa las bibliotecas de desarrollo GTK 3, WebKitGTK 4.1 y las dependencias gráficas de GPUI, y el selector requiere Zenity. En macOS necesita Xcode, y en Windows, Visual Studio con el SDK de Windows.
+
+## Publicar una versión
+
+El workflow **Instaladores** construye los cinco paquetes con los scripts de `packaging/`. En cada pull request los construye y los deja como artefactos, sin publicarlos. Para publicar, cambia `version` en `Cargo.toml`, ejecuta `cargo check`, crea el commit y sube un tag con esa versión: `git tag v0.1.0 && git push origin master v0.1.0`.
 
 ## Paneles
 
@@ -32,7 +48,9 @@ Desde la carpeta del proyecto ejecuta `cargo run --locked -- .`. Para trabajar e
 - **Sugerir con IA** propone un mensaje de commit a partir de los archivos preparados, con un modelo local. Puedes editarlo antes de crear el commit y cancelar mientras se genera. No reemplaza un mensaje que hayas escrito. Los archivos de bloqueo y los diffs largos se resumen.
 - En HiveCode, la rueda, el clic izquierdo y el arrastre se envían al programa cuando solicita el ratón. Usa **Mayús + arrastrar** para seleccionar texto. **PgUp** y **PgDn** en la barra de la terminal permiten navegar por páginas.
 - En **Navegador**, escribe una URL o pulsa uno de los puertos para abrir un servidor que ya esté ejecutándose.
-- **Agente: no / Agente: sí**, en **Navegador**, decide si los agentes de la carpeta pueden usar ese mismo navegador. Está apagado hasta que lo actives y se recuerda por carpeta. Encendido, el agente puede abrir páginas, leer su texto, ver los errores de la consola y tomar capturas de lo que tú ves. No puede hacer clic ni escribir. Las páginas de este equipo (`localhost`) no piden más permiso; para cualquier otro sitio aparece una pregunta y el permiso dura hasta cerrar la carpeta. El botón dice **● Agente mirando** mientras lo usa.
+- **Agente: no / Agente: sí**, en **Navegador**, decide si los agentes de la carpeta pueden usar ese mismo navegador. Está apagado hasta que lo actives y se recuerda por carpeta. Encendido, el agente puede abrir páginas, leer su texto, ver los errores de la consola y tomar capturas de lo que tú ves. No puede hacer clic ni escribir. En macOS las capturas muestran solo la parte visible de la página. Las páginas de este equipo (`localhost`) no piden más permiso; para cualquier otro sitio aparece una pregunta y el permiso dura hasta cerrar la carpeta. El botón dice **● Agente mirando** mientras lo usa.
+
+En macOS usa **⌘** en lugar de **Ctrl** en los atajos de la aplicación, salvo **Ctrl+Tab**. Así **Ctrl+C** y **Ctrl+V** llegan siempre al programa de la terminal.
 
 | Atajo | Acción |
 | --- | --- |
@@ -58,7 +76,7 @@ Los atajos de GPUI funcionan con el foco en la interfaz principal. Al escribir d
 
 En la terminal, arrastra para seleccionar, haz doble clic para seleccionar una palabra o triple clic para seleccionar una línea. Haz clic en una URL subrayada para abrirla en el navegador predeterminado. Con el clic derecho puedes copiar, pegar o copiar el enlace completo.
 
-La aplicación guarda la distribución y la URL por proyecto en `$XDG_CONFIG_HOME/terminal-gpui` o `~/.config/terminal-gpui`. Al reiniciar se inicia la shell principal. Las demás sesiones muestran un botón para volver a iniciar el programa.
+La aplicación guarda la distribución y la URL por proyecto en `$XDG_CONFIG_HOME/terminal-gpui` o `~/.config/terminal-gpui`, y en Windows en `%APPDATA%\terminal-gpui`. Al reiniciar se inicia la shell principal. Las demás sesiones muestran un botón para volver a iniciar el programa.
 
 Para añadir botones crea `profiles.json` en ese directorio con un mapa de nombres a listas de ejecutable y argumentos. Por ejemplo, `{"Python":["python3","-i"]}`. Los comandos deben estar en el PATH de la aplicación o usar rutas absolutas.
 

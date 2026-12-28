@@ -1,3 +1,4 @@
+use crate::platform;
 use alacritty_terminal::{
     Term,
     event::{Event, EventListener},
@@ -10,6 +11,8 @@ use alacritty_terminal::{
 use gpui::*;
 use gpui_component::input::{Copy, Cut};
 use gpui_component::menu::{ContextMenuExt, PopupMenuItem};
+#[cfg(not(target_os = "linux"))]
+mod ime;
 mod links;
 mod mouse;
 use links::Links;
@@ -165,6 +168,9 @@ pub struct Session {
     press: Option<Press>,
     hovering: bool,
     mouse: mouse::Mouse,
+    /// Accent or word still being composed with the keyboard.
+    #[cfg(not(target_os = "linux"))]
+    marked: String,
 }
 pub const FONT_FAMILY: &str = "Source Code Pro";
 const FONT_SIZE: f32 = 15.;
@@ -184,6 +190,9 @@ impl CellMetrics {
             "Liberation Mono",
             "DejaVu Sans Mono",
             "Adwaita Mono",
+            "Menlo",
+            "Cascadia Mono",
+            "Consolas",
         ]
         .into_iter()
         .find(|name| names.iter().any(|installed| installed == name))
@@ -235,10 +244,10 @@ impl Session {
         command.args(&argv[1..]);
         command.cwd(root);
         // A GNOME launcher may not inherit directories added by the interactive shell.
-        if let (Some(home), Some(path)) = (std::env::var_os("HOME"), std::env::var_os("PATH")) {
+        if let (Some(home), Some(path)) = (platform::home(), std::env::var_os("PATH")) {
             let mut dirs: Vec<_> = std::env::split_paths(&path).collect();
             for suffix in [".local/bin", ".opencode/bin", ".kimi-code/bin"] {
-                let dir = Path::new(&home).join(suffix);
+                let dir = home.join(suffix);
                 if dir.is_dir() && !dirs.contains(&dir) {
                     dirs.push(dir);
                 }
@@ -250,7 +259,17 @@ impl Session {
         if let Ok(display) = std::env::var("TERMINAL_ORIGINAL_WAYLAND") {
             command.env("WAYLAND_DISPLAY", display);
         }
-        command.env_remove("GDK_BACKEND");
+        // An icon in the Dock gives no language, and without one accents break.
+        if cfg!(target_os = "macos")
+            && ["LANG", "LC_ALL", "LC_CTYPE"]
+                .iter()
+                .all(|name| std::env::var_os(name).is_none())
+        {
+            command.env("LC_CTYPE", "UTF-8");
+        }
+        for name in platform::PRIVATE {
+            command.env_remove(name);
+        }
         for (name, value) in env {
             command.env(name, value);
         }
@@ -290,6 +309,8 @@ impl Session {
             press: None,
             hovering: false,
             mouse: Default::default(),
+            #[cfg(not(target_os = "linux"))]
+            marked: String::new(),
         })
     }
     pub fn pid(&self) -> Option<u32> {
@@ -340,10 +361,16 @@ impl Session {
     }
     /// Whether something other than a shell prompt has the keyboard. A prompt
     /// would take a plain Ctrl+V as "insert the next key literally".
+    #[cfg(windows)]
+    fn runs_program(&self) -> bool {
+        // PowerShell takes it as paste, which does nothing without text.
+        true
+    }
+    #[cfg(unix)]
     fn runs_program(&self) -> bool {
         self.master
             .process_group_leader()
-            .and_then(|pid| std::fs::read_to_string(format!("/proc/{pid}/comm")).ok())
+            .and_then(|pid| crate::usage::name(pid as u32))
             .is_some_and(|name| !matches!(name.trim(), "bash" | "zsh" | "fish" | "sh" | "dash"))
     }
     fn cell(&self, pos: Point<Pixels>) -> CellPoint {
@@ -479,6 +506,27 @@ impl Render for Session {
             .on_key_down(cx.listener(|s, e: &KeyDownEvent, _, cx| {
                 let k = &e.keystroke;
                 let ctrl = k.modifiers.control && !k.modifiers.alt && !k.modifiers.platform;
+                // Text goes through the system, which joins accents with their letter.
+                #[cfg(not(target_os = "linux"))]
+                if ime::composes(k) {
+                    return;
+                }
+                #[cfg(target_os = "macos")]
+                if k.modifiers.platform {
+                    if k.key == "c"
+                        && let Some(text) = s.selected()
+                    {
+                        copy_text(text, cx);
+                        s.term.selection = None;
+                    } else if k.key == "v" {
+                        s.paste_clipboard(cx);
+                    } else if k.key != "c" {
+                        return;
+                    }
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
                 let copy = ctrl && k.key.eq_ignore_ascii_case("c");
                 if copy && let Some(text) = s.selected() {
                     copy_text(text, cx);
@@ -486,7 +534,7 @@ impl Render for Session {
                     cx.stop_propagation();
                 } else if copy && k.modifiers.shift {
                     cx.stop_propagation();
-                } else if ctrl && k.key.eq_ignore_ascii_case("v") {
+                } else if ctrl && k.key.eq_ignore_ascii_case("v") && !cfg!(target_os = "macos") {
                     s.paste_clipboard(cx);
                     cx.stop_propagation();
                 } else if let Some(data) =
@@ -586,7 +634,11 @@ impl Render for Session {
             .child(
                 canvas(
                     |_, _, _| (),
-                    move |b, _, w, cx| entity.update(cx, |s, cx| s.paint(b, w, cx)),
+                    move |b, _, w, cx| {
+                        #[cfg(not(target_os = "linux"))]
+                        ime::listen(&entity, w, cx);
+                        entity.update(cx, |s, cx| s.paint(b, w, cx))
+                    },
                 )
                 .size_full(),
             )

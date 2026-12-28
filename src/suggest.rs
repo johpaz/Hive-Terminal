@@ -1,14 +1,12 @@
 //! Sugiere mensajes de commit con un servidor compatible con OpenAI (Ollama o llama-server).
-use crate::git;
+use crate::{git, platform};
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use std::{
-    ffi::OsStr,
     fs,
     io::{ErrorKind, Read, Write},
-    os::unix::ffi::OsStrExt,
     path::Path,
-    process::{Command, Stdio},
+    process::Stdio,
     sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
@@ -87,7 +85,7 @@ fn staged(root: &Path) -> Result<String> {
         if total > MAX_FILES {
             continue;
         }
-        let path = Path::new(OsStr::from_bytes(path));
+        let path = &platform::path(path);
         summary.push_str(&format!(
             "{} (+{} -{})\n",
             path.display(),
@@ -156,7 +154,7 @@ fn request(config: &Config, content: &str, cancel: &AtomicBool) -> Result<String
         ],
     });
     // Killing curl closes the connection, which also stops the generation on the server.
-    let mut child = Command::new("curl")
+    let mut child = platform::command("curl")
         .args(["-q", "-sS", "--max-time", "120", "--proto", "=http,https"])
         // The diff must not reach a proxy when the server is local.
         .args(["--noproxy", "localhost,127.0.0.1,::1"])

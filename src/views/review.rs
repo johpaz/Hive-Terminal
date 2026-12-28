@@ -402,7 +402,9 @@ impl Workspace {
             .bg(rgb(BASE))
             .track_focus(&self.review_focus)
             .on_key_down(cx.listener(|s, e: &KeyDownEvent, _, cx| {
-                if e.keystroke.modifiers.control && e.keystroke.key.eq_ignore_ascii_case("c") {
+                if platform::primary(&e.keystroke.modifiers)
+                    && e.keystroke.key.eq_ignore_ascii_case("c")
+                {
                     s.copy_review(false, cx);
                     cx.stop_propagation();
                 }

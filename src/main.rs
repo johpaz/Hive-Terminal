@@ -1,8 +1,11 @@
+// Sin consola detrás de la ventana en Windows.
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 mod agent;
 mod browser;
 mod editor;
 mod git;
 mod panels;
+mod platform;
 mod projects;
 mod suggest;
 mod terminal;
@@ -31,6 +34,9 @@ use terminal::Session;
 
 /// The loader icon turns an eighth on each step.
 const LOADER_STEP: Duration = Duration::from_millis(125);
+#[cfg(target_os = "macos")]
+actions!(terminal_gpui, [Quit]);
+
 const APP_ID: &str = "io.github.johnpaez.TerminalGPUI";
 
 fn window_options() -> WindowOptions {
@@ -60,6 +66,9 @@ struct Workspace {
     address: Entity<InputState>,
     web: Option<browser::Page>,
     web_visible: bool,
+    /// Ventana en la que se está creando la página.
+    #[cfg(windows)]
+    web_opening: Option<browser::Parent>,
     /// Momento en que se ocultó la página; tras `browser::IDLE` se cierra.
     web_hidden: Option<Instant>,
     web_error: String,
@@ -97,18 +106,12 @@ struct Workspace {
     last_term: u32,
 }
 fn config_dir() -> PathBuf {
-    std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap()).join(".config"))
-        .join("terminal-gpui")
+    platform::config_dir()
 }
 impl Workspace {
     fn new(root: PathBuf, w: &mut Window, cx: &mut Context<Self>) -> Self {
         let dir = config_dir();
-        let mut agents = BTreeMap::from([(
-            "Shell".to_owned(),
-            vec![std::env::var("SHELL").unwrap_or("/bin/bash".into())],
-        )]);
+        let mut agents = BTreeMap::from([("Shell".to_owned(), vec![platform::shell()])]);
         for (name, cmd) in [
             ("Claude", "claude"),
             ("Codex", "codex"),
@@ -180,6 +183,8 @@ impl Workspace {
             address,
             web: None,
             web_visible: false,
+            #[cfg(windows)]
+            web_opening: None,
             web_hidden: None,
             web_error: String::new(),
             agent: None,
@@ -883,8 +888,7 @@ fn create_empty_file(root: &Path, name: &str) -> anyhow::Result<PathBuf> {
         "Escribe un nombre o una ruta relativa al proyecto"
     );
     let parent = root.join(relative.parent().unwrap_or(Path::new("")));
-    let parent = parent
-        .canonicalize()
+    let parent = platform::canonical(parent)
         .map_err(|_| anyhow::anyhow!("La carpeta de destino debe existir"))?;
     let inside = parent
         .strip_prefix(root)
@@ -907,6 +911,47 @@ fn create_empty_file(root: &Path, name: &str) -> anyhow::Result<PathBuf> {
     }
 }
 
+/// Without this menu, ⌘C, ⌘V and ⌘A do nothing inside a web page.
+#[cfg(target_os = "macos")]
+fn menus(cx: &mut App) {
+    use gpui_component::input::{Copy, Cut, Paste, SelectAll};
+    // The window that receives the shortcut is busy until this action ends.
+    cx.on_action(|_: &Quit, cx| {
+        cx.defer(|cx| {
+            for window in cx.windows() {
+                let ready = window.update(cx, |root, w, cx| {
+                    let projects = root
+                        .downcast::<Root>()
+                        .ok()
+                        .and_then(|root| root.read(cx).view().clone().downcast::<Projects>().ok());
+                    projects.is_none_or(|projects| projects.update(cx, |s, cx| s.quit(w, cx)))
+                });
+                // A folder with unsaved files says so and stays open.
+                if matches!(ready, Ok(false)) {
+                    return;
+                }
+            }
+            cx.quit();
+        });
+    });
+    cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
+    cx.set_menus(vec![
+        Menu {
+            name: "Terminal GPUI".into(),
+            items: vec![MenuItem::action("Salir de Terminal GPUI", Quit)],
+        },
+        Menu {
+            name: "Edición".into(),
+            items: vec![
+                MenuItem::os_action("Cortar", Cut, OsAction::Cut),
+                MenuItem::os_action("Copiar", Copy, OsAction::Copy),
+                MenuItem::os_action("Pegar", Paste, OsAction::Paste),
+                MenuItem::os_action("Seleccionar todo", SelectAll, OsAction::SelectAll),
+            ],
+        },
+    ]);
+}
+
 fn main() {
     if std::env::args_os().nth(1).is_some_and(|arg| arg == "--mcp") {
         let socket = std::env::args_os()
@@ -915,11 +960,14 @@ fn main() {
         return agent::bridge(socket.map(PathBuf::from));
     }
     let folder = std::env::args_os().nth(1).map(|arg| {
-        let folder = PathBuf::from(arg).canonicalize().expect("Carpeta inválida");
+        let folder = platform::canonical(arg).expect("Carpeta inválida");
         assert!(folder.is_dir(), "Elige una carpeta");
         folder
     });
+    #[cfg(target_os = "macos")]
+    platform::import_path();
     // Set the backends before GTK or GPUI starts worker threads.
+    #[cfg(target_os = "linux")]
     unsafe {
         if let Some(v) = std::env::var_os("WAYLAND_DISPLAY") {
             std::env::set_var("TERMINAL_ORIGINAL_WAYLAND", v);
@@ -927,6 +975,7 @@ fn main() {
         std::env::remove_var("WAYLAND_DISPLAY");
         std::env::set_var("GDK_BACKEND", "x11");
     }
+    #[cfg(target_os = "linux")]
     let gtk_ready = gtk::init().is_ok();
     Application::new()
         .with_assets(gpui_component_assets::Assets)
@@ -935,6 +984,9 @@ fn main() {
             terminal::init(cx);
             editor::init();
             Theme::change(ThemeMode::Dark, None, cx);
+            #[cfg(target_os = "macos")]
+            menus(cx);
+            #[cfg(target_os = "linux")]
             if gtk_ready {
                 cx.spawn(async move |_| {
                     loop {
@@ -990,6 +1042,8 @@ mod file_tests {
             .join(format!("files-{}", std::process::id()));
         let project = base.join("project");
         fs::create_dir_all(project.join("src"))?;
+        let project = super::platform::canonical(project)?;
+        #[cfg(unix)]
         std::os::unix::fs::symlink(&base, project.join("outside"))?;
         let file = create_empty_file(&project, "src/mi archivo.rs")?;
         assert_eq!(fs::metadata(&file)?.len(), 0);

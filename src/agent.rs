@@ -6,10 +6,6 @@ use serde_json::{Value, json};
 use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
-    os::unix::{
-        fs::DirBuilderExt,
-        net::{UnixListener, UnixStream},
-    },
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -18,6 +14,11 @@ use std::{
     },
     time::Duration,
 };
+
+#[cfg(unix)]
+use std::os::unix::net::{UnixListener, UnixStream};
+#[cfg(windows)]
+use uds_windows::{UnixListener, UnixStream};
 
 pub const SOCKET: &str = "TERMINAL_GPUI_SOCKET";
 const NAME: &str = "navegador";
@@ -62,18 +63,14 @@ impl Drop for Host {
 impl Host {
     pub fn new() -> anyhow::Result<(Self, UnboundedReceiver<Request>)> {
         // Without a runtime directory there is no place that only this user can reach.
-        let dir = std::env::var_os("XDG_RUNTIME_DIR")
-            .map(PathBuf::from)
-            .ok_or_else(|| anyhow::anyhow!("Falta XDG_RUNTIME_DIR"))?
-            .join("terminal-gpui");
-        Self::at(&dir)
+        Self::at(&crate::platform::runtime_dir()?)
     }
     fn at(dir: &Path) -> anyhow::Result<(Self, UnboundedReceiver<Request>)> {
         static NEXT: AtomicU32 = AtomicU32::new(0);
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)?;
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder.recursive(true).create(dir)?;
         clean(dir);
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let socket = dir.join(format!("{}-{id}.sock", std::process::id()));
@@ -101,7 +98,7 @@ fn clean(dir: &Path) {
         let name = entry.file_name();
         let owner = name.to_str().and_then(|n| n.split_once('-')).map(|n| n.0);
         if let Some(pid) = owner.and_then(|p| p.parse::<u32>().ok())
-            && !Path::new(&format!("/proc/{pid}")).exists()
+            && !crate::platform::alive(pid)
         {
             let _ = fs::remove_file(entry.path());
         }

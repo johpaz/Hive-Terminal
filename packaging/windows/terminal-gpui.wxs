@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Instalador MSI de Terminal GPUI (WiX 5). Lo compila packaging/windows/package.sh.
+  Instala solo para este usuario, sin pedir administrador. Los GUID identifican la aplicación entre versiones: no deben
+  cambiar nunca. La configuración, en %APPDATA%\terminal-gpui, se conserva al desinstalar.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Terminal GPUI" Manufacturer="johpaz" Version="$(Version)"
+           UpgradeCode="67e7b6b8-dd78-42d1-b9bf-454b823e45c1" Scope="perUser" Language="1034" InstallerVersion="500">
+    <MajorUpgrade DowngradeErrorMessage="Ya hay instalada una versión más reciente de Terminal GPUI." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="TerminalGpui.ico" SourceFile="$(Stage)\terminal-gpui.ico" />
+    <Property Id="ARPPRODUCTICON" Value="TerminalGpui.ico" />
+
+    <!-- Carpeta propia: el instalador .exe usa «Terminal GPUI» y así desinstalar uno no rompe el otro. -->
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsDir" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Terminal GPUI (MSI)" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <!-- En una instalación por usuario, la clave de cada componente es un valor de registro (ICE38 e ICE64). -->
+    <Feature Id="Main" Title="Terminal GPUI" Level="1">
+      <Component Id="AppExe" Directory="INSTALLFOLDER" Guid="004c318c-bc00-474a-a1c5-4d59ab64fe7a">
+        <File Id="AppExeFile" Source="$(Stage)\terminal-gpui.exe" KeyPath="no" />
+        <RegistryValue Root="HKCU" Key="Software\Terminal GPUI" Name="AppExe" Type="integer" Value="1" KeyPath="yes" />
+        <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
+        <RemoveFolder Id="RemoveProgramsDir" Directory="ProgramsDir" On="uninstall" />
+      </Component>
+      <Component Id="StartMenuShortcut" Directory="ProgramMenuFolder" Guid="70e810fb-aba6-47a3-8e48-baac3af08ab1">
+        <Shortcut Id="StartMenuLink" Name="Terminal GPUI" Target="[INSTALLFOLDER]terminal-gpui.exe"
+                  WorkingDirectory="INSTALLFOLDER" Icon="TerminalGpui.ico" />
+        <RegistryValue Root="HKCU" Key="Software\Terminal GPUI" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </Feature>
+  </Package>
+</Wix>
