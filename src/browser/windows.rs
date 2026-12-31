@@ -66,7 +66,7 @@ impl HasWindowHandle for Parent {
 /// task and not while GPUI draws. It opens one page at a time for the same reason.
 pub async fn open(parent: Parent, url: String) -> anyhow::Result<Page> {
     while OPENING.replace(true) {
-        gpui::Timer::after(Duration::from_millis(50)).await;
+        async_io::Timer::after(Duration::from_millis(50)).await;
     }
     let page = build(parent, &url);
     OPENING.set(false);

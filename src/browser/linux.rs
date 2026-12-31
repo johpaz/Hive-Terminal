@@ -65,7 +65,7 @@ fn detach(view: &WebView) -> anyhow::Result<()> {
     Ok(())
 }
 
-// GPUI 0.2.2 leaves X11Window::window_handle unimplemented. Resolve our
+// GPUI offers an XCB window and wry needs an Xlib one. Resolve our
 // own top-level window using its PID and the title set before the first render.
 struct Parent(u32);
 impl Parent {

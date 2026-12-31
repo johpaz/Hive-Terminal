@@ -107,4 +107,4 @@ Las versiones anteriores a este panel no reconocen la distribución que guarda e
 
 ## Verificación
 
-Ejecuta `cargo test --locked` para comprobar la distribución y las operaciones Git en un repositorio temporal dentro de target. El paquete de compatibilidad de xattr reexporta la versión actual para resolver una dependencia antigua de GPUI en Linux.
+Ejecuta `cargo test --locked` para comprobar la distribución y las operaciones Git en un repositorio temporal dentro de target.

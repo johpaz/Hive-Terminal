@@ -16,7 +16,7 @@ use Panel::*;
 use gpui::*;
 use gpui_component::{
     Root, Theme, ThemeMode,
-    input::{InputEvent, InputState},
+    input::{EditorState, InputEvent, InputState},
 };
 use panels::{Layout, Node, Panel, Rect};
 use projects::Projects;
@@ -63,7 +63,7 @@ struct Workspace {
     new_file: Option<Entity<InputState>>,
     file_error: String,
     original: String,
-    editor: Entity<InputState>,
+    editor: Entity<EditorState>,
     address: Entity<InputState>,
     web: Option<browser::Page>,
     web_visible: bool,
@@ -184,7 +184,7 @@ impl Workspace {
             new_file: None,
             file_error: String::new(),
             original: String::new(),
-            editor: cx.new(|cx| InputState::new(w, cx).code_editor("text")),
+            editor: cx.new(|cx| EditorState::new(w, cx)),
             address,
             web: None,
             web_visible: false,
@@ -231,13 +231,13 @@ impl Workspace {
         }
         s.start(0, cx);
         if let Some(term) = s.terms.get(&0) {
-            w.focus(&term.read(cx).focus)
+            w.focus(&term.read(cx).focus.clone(), cx)
         }
         s.git_action(git::Action::Refresh, w, cx);
         // Background refresh never blocks a user action or overwrites a newer snapshot.
         cx.spawn(async move |this, cx| {
             loop {
-                Timer::after(Duration::from_secs(3)).await;
+                async_io::Timer::after(Duration::from_secs(3)).await;
                 let Ok(job) = this.update(cx, |s, cx| {
                     if s.git_busy || s.git.branch.is_empty() || !s.git_visible() {
                         return None;
@@ -272,7 +272,7 @@ impl Workspace {
         // Finds repositories created or removed while the panel is open.
         cx.spawn_in(w, async move |this, cx| {
             loop {
-                Timer::after(Duration::from_secs(15)).await;
+                async_io::Timer::after(Duration::from_secs(15)).await;
                 let scan = this.update_in(cx, |s, w, cx| {
                     if s.git_visible() {
                         s.scan_repos(w, cx)
@@ -286,7 +286,7 @@ impl Workspace {
         .detach();
         cx.spawn(async move |this, cx| {
             loop {
-                Timer::after(Duration::from_millis(20)).await;
+                async_io::Timer::after(Duration::from_millis(20)).await;
                 if this
                     .update(cx, |s, cx| {
                         for session in s.terms.values() {
@@ -346,7 +346,7 @@ impl Workspace {
             cx.notify();
             return;
         }
-        w.focus(&self.focus);
+        w.focus(&self.focus, cx);
         if let Some(Node::Tabs { items, .. }) = self.layout.tree.group(p) {
             for tab in items {
                 self.layout.hidden.remove(tab);
@@ -360,7 +360,7 @@ impl Workspace {
         if let Term(id) = p {
             self.last_term = id;
             if let Some(term) = self.terms.get(&id) {
-                w.focus(&term.read(cx).focus)
+                w.focus(&term.read(cx).focus.clone(), cx)
             }
         }
         if p == Git {
@@ -431,8 +431,10 @@ impl Workspace {
     fn resume(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.shown = true;
         match self.active {
-            Term(id) if self.terms.contains_key(&id) => w.focus(&self.terms[&id].read(cx).focus),
-            _ => w.focus(&self.focus),
+            Term(id) if self.terms.contains_key(&id) => {
+                w.focus(&self.terms[&id].read(cx).focus.clone(), cx)
+            }
+            _ => w.focus(&self.focus, cx),
         }
         if self.git_visible() {
             self.git_action(git::Action::Refresh, w, cx);
@@ -498,7 +500,7 @@ impl Workspace {
         let input = self.repo_input.read(cx).value().to_string();
         let root = self.repo.clone();
         cx.spawn(async move |this, cx| {
-            Timer::after(Duration::from_millis(450)).await;
+            async_io::Timer::after(Duration::from_millis(450)).await;
             if !this
                 .read_with(cx, |s, _| {
                     s.lookup_id == id && s.publishing && s.git.remote.is_empty()
@@ -717,7 +719,7 @@ impl Workspace {
         let current = cancel.clone();
         cx.spawn(async move |this, cx| {
             loop {
-                Timer::after(LOADER_STEP).await;
+                async_io::Timer::after(LOADER_STEP).await;
                 let working = this.update(cx, |s, cx| {
                     let working = s
                         .suggesting
@@ -801,7 +803,7 @@ impl Workspace {
                 if self.dirty(cx) {
                     self.status =
                         format!("Creado {value}. Guarda los cambios del editor para abrirlo.");
-                    w.focus(&self.focus);
+                    w.focus(&self.focus, cx);
                 } else {
                     self.open_file(path, w, cx);
                 }
@@ -834,8 +836,8 @@ impl Workspace {
                         );
                         // Each document owns its parser, selection and undo history.
                         self.editor = cx.new(|cx| {
-                            InputState::new(w, cx)
-                                .code_editor(language)
+                            EditorState::new(w, cx)
+                                .language(language)
                                 .tab_size(tab)
                                 .soft_wrap(wrap)
                                 .default_value(text.clone())
@@ -947,10 +949,12 @@ fn menus(cx: &mut App) {
     cx.set_menus(vec![
         Menu {
             name: "Terminal GPUI".into(),
+            disabled: false,
             items: vec![MenuItem::action("Salir de Terminal GPUI", Quit)],
         },
         Menu {
             name: "Edición".into(),
+            disabled: false,
             items: vec![
                 MenuItem::os_action("Cortar", Cut, OsAction::Cut),
                 MenuItem::os_action("Copiar", Copy, OsAction::Copy),
@@ -992,13 +996,18 @@ fn main() {
     }
     #[cfg(target_os = "linux")]
     let gtk_ready = gtk::init().is_ok();
-    Application::new()
-        .with_assets(gpui_component_assets::Assets)
+    gpui_platform::application()
+        .with_assets(gpui_kit_assets::Assets)
         .run(move |cx| {
             gpui_component::init(cx);
             terminal::init(cx);
             editor::init();
             Theme::change(ThemeMode::Dark, None, cx);
+            // Without it, GPUI 0.3 picks another font here. If missing, it still does.
+            #[cfg(target_os = "linux")]
+            {
+                Theme::global_mut(cx).font_family = "Adwaita Sans".into();
+            }
             #[cfg(target_os = "macos")]
             menus(cx);
             #[cfg(target_os = "linux")]
@@ -1011,12 +1020,12 @@ fn main() {
                             }
                             gtk::main_iteration_do(false);
                         }
-                        Timer::after(Duration::from_millis(12)).await;
+                        async_io::Timer::after(Duration::from_millis(12)).await;
                     }
                 })
                 .detach();
             }
-            cx.open_window(
+            let main = cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                         None,
@@ -1033,9 +1042,12 @@ fn main() {
                     });
                     cx.new(|cx| Root::new(projects, w, cx))
                 },
-            )
-            .unwrap();
-            cx.on_window_closed(|cx| {
+            );
+            cx.spawn(async move |_| {
+                main.await.expect("No se pudo abrir la ventana");
+            })
+            .detach();
+            cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
                     // GPUI still holds its X11 client here; quitting at once panics.
                     cx.spawn(async move |cx| cx.update(|cx| cx.quit())).detach();

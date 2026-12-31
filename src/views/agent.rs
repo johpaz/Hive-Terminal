@@ -64,7 +64,7 @@ impl Workspace {
         self.access.used = Some(Instant::now());
         cx.notify();
         cx.spawn(async move |this, cx| {
-            Timer::after(NOTICE + Duration::from_millis(100)).await;
+            async_io::Timer::after(NOTICE + Duration::from_millis(100)).await;
             let _ = this.update(cx, |_, cx| cx.notify());
         })
         .detach();
@@ -256,7 +256,7 @@ async fn open(this: &This, url: String, cx: &mut AsyncWindowContext) -> Result<(
     .map_err(|_| CLOSED)??;
     let start = Instant::now();
     loop {
-        Timer::after(Duration::from_millis(300)).await;
+        async_io::Timer::after(Duration::from_millis(300)).await;
         let ready = this
             .read_with(cx, |s, _| {
                 if !s.web_error.is_empty() {
@@ -278,7 +278,7 @@ async fn wait<T>(mut rx: oneshot::Receiver<T>) -> Result<T, String> {
         match rx.try_recv() {
             Ok(Some(value)) => return Ok(value),
             Ok(None) if start.elapsed() < Duration::from_secs(10) => {
-                Timer::after(Duration::from_millis(30)).await;
+                async_io::Timer::after(Duration::from_millis(30)).await;
             }
             _ => return Err("La página no respondió".into()),
         }
@@ -327,7 +327,7 @@ async fn capture(
     })
     .map_err(|_| CLOSED)??;
     // A page that was hidden needs a moment to be drawn again.
-    Timer::after(Duration::from_millis(500)).await;
+    async_io::Timer::after(Duration::from_millis(500)).await;
     let (tx, rx) = oneshot::channel();
     this.update(cx, |s, cx| {
         let url = s.page_url()?;

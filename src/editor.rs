@@ -131,8 +131,8 @@ mod tests {
             let lang = language(Path::new(name));
             assert_eq!(lang, expected);
             let mut parser = SyntaxHighlighter::new(lang.name());
-            parser.update(None, &Rope::from(source));
-            let ranges = parser.styles(&(0..source.len()), &HighlightTheme::default_dark());
+            parser.update(None, &Rope::from(source), None);
+            let ranges = parser.styles(&(0..source.len()), &*HighlightTheme::default_dark());
             assert!(
                 ranges.iter().any(|(_, style)| style.color.is_some()),
                 "{name}"

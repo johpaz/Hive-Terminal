@@ -81,7 +81,7 @@ impl Projects {
                 {
                     break;
                 }
-                Timer::after(Duration::from_secs(2)).await;
+                async_io::Timer::after(Duration::from_secs(2)).await;
             }
         })
         .detach();

@@ -17,7 +17,10 @@ mod links;
 mod mouse;
 use links::Links;
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
-use sigmadock_terminal::{ColorPalette, input::keystroke_to_bytes};
+mod colors;
+mod input;
+use colors::ColorPalette;
+use input::keystroke_to_bytes;
 use std::{
     io::{Read, Write},
     path::Path,
@@ -54,7 +57,7 @@ pub fn copy_text(text: String, cx: &mut App) {
         .spawn(async move { copy_wayland(display, &text).err().map(|_| text) });
     cx.spawn(async move |cx| {
         if let Some(text) = task.await {
-            let _ = cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(text)));
+            cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(text)));
         }
     })
     .detach();
@@ -467,7 +470,7 @@ impl Session {
             glyphs.push((pos + point(px(inset), px(0.)), line));
         }
         for (pos, line) in glyphs {
-            let _ = line.paint(pos, px(metrics.height), w, cx);
+            let _ = line.paint(pos, px(metrics.height), gpui::TextAlign::Left, None, w, cx);
         }
         let cursor = content.cursor.point;
         let row = cursor.line.0 + content.display_offset as i32;
@@ -548,7 +551,7 @@ impl Render for Session {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|s, e: &MouseDownEvent, w, cx| {
-                    w.focus(&s.focus);
+                    w.focus(&s.focus, cx);
                     let p = s.cell(e.position);
                     if !e.modifiers.shift && s.mouse_mode() && s.links.at(&s.term, p).is_none() {
                         s.press = None;
@@ -626,7 +629,7 @@ impl Render for Session {
                     }
                 }),
             )
-            .on_scroll_wheel(cx.listener(|s, e: &ScrollWheelEvent, _, cx| {
+            .on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
                 s.wheel(e);
                 cx.stop_propagation();
                 cx.notify();
@@ -662,7 +665,7 @@ impl Render for Session {
                     )
                     .item(PopupMenuItem::new("Pegar").on_click(move |_, w, cx| {
                         target.update(cx, |s, cx| {
-                            w.focus(&s.focus);
+                            w.focus(&s.focus, cx);
                             s.paste_clipboard(cx);
                         });
                     }));
@@ -741,7 +744,7 @@ fn modified_key(k: &Keystroke) -> Option<Vec<u8>> {
 mod modified_key_tests {
     use super::{Keystroke, modified_key};
 
-    fn key(spec: &str) -> Keystroke {
+    fn key(spec: &'static str) -> Keystroke {
         Keystroke::parse(spec).unwrap()
     }
 

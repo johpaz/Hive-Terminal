@@ -4,7 +4,10 @@ mod agent;
 mod review;
 pub use activity::Activity;
 pub use agent::Access;
-use gpui_component::{Icon, IconName, input::Input};
+use gpui_component::{
+    Icon, IconName,
+    input::{Editor as EditorInput, Input},
+};
 use panels::Region;
 pub use review::Selection;
 use std::sync::{Arc, LazyLock};
@@ -170,7 +173,7 @@ impl Workspace {
         cx.notify();
         cx.defer(move |cx| {
             let owner = workspace.clone();
-            let result = cx.open_window(window_options(), move |w, cx| {
+            let window = cx.open_window(window_options(), move |w, cx| {
                 w.set_window_title(&title);
                 let weak = owner.downgrade();
                 w.on_window_should_close(cx, move |_, cx| {
@@ -193,13 +196,16 @@ impl Workspace {
                 });
                 cx.new(|cx| Root::new(view, w, cx))
             });
-            if let Err(e) = result {
-                workspace.update(cx, |s, cx| {
-                    s.detached.remove(&p);
-                    s.status = e.to_string();
-                    cx.notify()
-                })
-            }
+            cx.spawn(async move |cx| {
+                if let Err(e) = window.await {
+                    workspace.update(cx, |s, cx| {
+                        s.detached.remove(&p);
+                        s.status = e.to_string();
+                        cx.notify()
+                    })
+                }
+            })
+            .detach();
         });
     }
     fn pane(
@@ -241,7 +247,7 @@ impl Workspace {
                         .px_1()
                         .on_click(cx.listener(move |_, _, w, cx| {
                             session.update(cx, |s, cx| {
-                                w.focus(&s.focus);
+                                w.focus(&s.focus, cx);
                                 s.page(up);
                                 cx.notify();
                             });
@@ -347,7 +353,7 @@ impl Workspace {
                                 move |s, _, w, cx| {
                                     s.start(id, cx);
                                     if let Some(t) = s.terms.get(&id) {
-                                        w.focus(&t.read(cx).focus)
+                                        w.focus(&t.read(cx).focus.clone(), cx)
                                     }
                                     cx.notify()
                                 },
@@ -583,7 +589,7 @@ impl Workspace {
                     .flex_1()
                     .min_h_0()
                     .font_family(terminal::FONT_FAMILY)
-                    .child(Input::new(&self.editor).h_full().appearance(false)),
+                    .child(EditorInput::new(&self.editor).h_full().appearance(false)),
             )
     }
     fn files(&self, cx: &mut Context<Self>) -> Div {
@@ -710,7 +716,7 @@ impl Workspace {
                             button("cancel-file", "Cancelar", false).on_click(cx.listener(
                                 |s, _, w, cx| {
                                     s.new_file = None;
-                                    w.focus(&s.focus);
+                                    w.focus(&s.focus, cx);
                                     cx.notify();
                                 },
                             )),
@@ -1358,7 +1364,7 @@ impl Render for Workspace {
                         .any(|r| matches!(r,Region::Pane(_,_,Term(t)) if *t==id))
             })
         {
-            w.focus(&self.focus);
+            w.focus(&self.focus, cx);
         }
         let mut root = div()
             .track_focus(&self.focus)

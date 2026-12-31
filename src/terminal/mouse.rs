@@ -1,5 +1,5 @@
 use super::{CellPoint, Scroll, Session, TermMode};
-use gpui::{Pixels, Point, ScrollWheelEvent, px};
+use gpui::{Pixels, Point, ScrollEvent, px};
 
 #[derive(Default)]
 pub(super) struct Mouse {
@@ -58,7 +58,7 @@ impl Session {
         );
         let _ = self.tx.send(data);
     }
-    pub(super) fn wheel(&mut self, e: &ScrollWheelEvent) {
+    pub(super) fn wheel(&mut self, e: &ScrollEvent) {
         let dy = f32::from(e.delta.pixel_delta(px(self.metrics.height)).y) / self.metrics.height;
         self.mouse.remainder += dy;
         let steps = self.mouse.remainder.trunc() as i32;

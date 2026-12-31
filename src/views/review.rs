@@ -235,7 +235,7 @@ impl Workspace {
                         to: (row, range.end),
                         dragging: e.click_count == 1,
                     });
-                    w.focus(&s.review_focus);
+                    w.focus(&s.review_focus, cx);
                     cx.notify();
                 }),
             )
