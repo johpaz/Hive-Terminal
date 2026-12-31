@@ -1,6 +1,8 @@
 use super::*;
+mod activity;
 mod agent;
 mod review;
+pub use activity::Activity;
 pub use agent::Access;
 use gpui_component::{Icon, IconName, input::Input};
 use panels::Region;
@@ -147,6 +149,7 @@ impl Workspace {
             Files => "Archivos".into(),
             Editor => "Editor".into(),
             Git => "Git".into(),
+            Panel::Activity => "Actividad".into(),
             Browser => "Navegador".into(),
             Term(id) => self.layout.session_name(id),
         }
@@ -321,6 +324,7 @@ impl Workspace {
         let body = match p {
             Files => self.files(cx).into_any_element(),
             Git => self.git_view(r.w, floating, cx).into_any_element(),
+            Panel::Activity => self.activity_view(cx).into_any_element(),
             Browser => self.browser_view(r, w, cx).into_any_element(),
             Editor => self.edit_view(cx).into_any_element(),
             Term(id) => {
@@ -1313,13 +1317,16 @@ impl Render for Workspace {
             .w_full()
             .h(px(36.))
             .px_2();
-        for p in [Files, Editor, Browser, Git, Term(0)].into_iter().chain(
-            self.layout
-                .hidden
-                .iter()
-                .copied()
-                .filter(|p| matches!(p,Term(id) if *id!=0)),
-        ) {
+        for p in [Files, Editor, Browser, Git, Panel::Activity, Term(0)]
+            .into_iter()
+            .chain(
+                self.layout
+                    .hidden
+                    .iter()
+                    .copied()
+                    .filter(|p| matches!(p,Term(id) if *id!=0)),
+            )
+        {
             let visible = regions
                 .iter()
                 .any(|v| matches!(v,Region::Pane(_,_,which) if *which==p));
@@ -1437,6 +1444,7 @@ impl Render for Workspace {
                 (true, false, "b") => s.toggle(Files, w, cx),
                 (true, true, "b") => s.toggle(Browser, w, cx),
                 (true, true, "g") => s.toggle(Git, w, cx),
+                (true, true, "a") => s.toggle(Panel::Activity, w, cx),
                 (true, true, "enter") => {
                     s.zoom = if s.zoom.is_some() {
                         None

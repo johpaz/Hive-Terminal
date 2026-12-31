@@ -49,6 +49,7 @@ El workflow **Instaladores** construye los cinco paquetes con los scripts de `pa
 - En HiveCode, la rueda, el clic izquierdo y el arrastre se envían al programa cuando solicita el ratón. Usa **Mayús + arrastrar** para seleccionar texto. **PgUp** y **PgDn** en la barra de la terminal permiten navegar por páginas.
 - En **Navegador**, escribe una URL o pulsa uno de los puertos para abrir un servidor que ya esté ejecutándose.
 - **Agente: no / Agente: sí**, en **Navegador**, decide si los agentes de la carpeta pueden usar ese mismo navegador. Está apagado hasta que lo actives y se recuerda por carpeta. Encendido, el agente puede abrir páginas, leer su texto, ver los errores de la consola y tomar capturas de lo que tú ves. No puede hacer clic ni escribir. En macOS las capturas muestran solo la parte visible de la página. Las páginas de este equipo (`localhost`) no piden más permiso; para cualquier otro sitio aparece una pregunta y el permiso dura hasta cerrar la carpeta. El botón dice **● Agente mirando** mientras lo usa.
+- **Actividad** muestra qué hizo cada agente de la carpeta y a qué hora. Está apagado hasta que pulses **Registro: no**, y se recuerda por carpeta. Consulta [Actividad de los agentes](#actividad-de-los-agentes).
 
 En macOS usa **⌘** en lugar de **Ctrl** en los atajos de la aplicación, salvo **Ctrl+Tab**. Así **Ctrl+C** y **Ctrl+V** llegan siempre al programa de la terminal.
 
@@ -59,6 +60,7 @@ En macOS usa **⌘** en lugar de **Ctrl** en los atajos de la aplicación, salvo
 | Ctrl+B | Archivos |
 | Ctrl+Mayús+B | Navegador |
 | Ctrl+Mayús+G | Git |
+| Ctrl+Mayús+A | Actividad |
 | Ctrl+Mayús+Enter | Maximizar o restaurar |
 | Ctrl+Mayús+D | Dividir con una shell |
 | Ctrl+Mayús+T | Nueva shell |
@@ -83,6 +85,21 @@ Para añadir botones crea `profiles.json` en ese directorio con un mapa de nombr
 Las sugerencias de commit usan `curl` y, por defecto, `qwen3.5:4b` en Ollama (`ollama pull qwen3.5:4b`). Para usar otro modelo o `llama-server`, crea `ai.json` en ese directorio con la URL base compatible con OpenAI. Por ejemplo, `{"url":"http://127.0.0.1:8080/v1","model":"gemma"}`. El diff se envía a esa URL. Con un servidor remoto o un modelo `:cloud` de Ollama, el código sale de tu equipo.
 
 Claude, Codex y OpenCode reciben el navegador al iniciarlos con su botón, solo para esa sesión y sin cambiar su configuración. Para otros agentes, o para los que escribas en una shell, registra un servidor MCP con el comando `terminal-gpui --mcp`. Funciona solo dentro de la aplicación: usa la variable `TERMINAL_GPUI_SOCKET`, que señala un socket privado de la carpeta.
+
+## Actividad de los agentes
+
+| Agente | Inicio y fin | Navegador integrado | Archivos, comandos y demás herramientas |
+| --- | --- | --- | --- |
+| Claude, con su botón | Sí | Sí | Sí |
+| Codex, con su botón | Sí | Sí | Sí en Linux y macOS, sin indicar si fallaron |
+| OpenCode, con su botón | Sí | Sí | No |
+| HiveCode, Kimi y cualquiera escrito en una shell | Sí | Si registraste el servidor MCP | No |
+
+El inicio y el fin tienen una precisión de unos dos segundos. Una ejecución más corta puede no aparecer, y la última acción puede faltar si el agente se cierra justo después. Un agente abierto por otro cuenta como parte del primero. Tras activar el registro, reinicia los agentes que ya estaban abiertos para ver sus acciones. Codex pide aprobar el hook de la aplicación la primera vez; hasta entonces no informa de sus acciones. Si tu perfil de Claude ya usa `--settings`, solo se anotan sus sesiones y el navegador.
+
+Se guardan la hora, el agente, la sesión, la herramienta, su resultado y duración, y un detalle corto: la ruta, la primera línea del comando o la dirección sin parámetros. No se guardan lo que le pides al agente, sus respuestas, el contenido de los archivos ni la salida de los comandos. Si un comando lleva una clave escrita en su primera línea, esa clave queda guardada.
+
+El historial está en `activity`, dentro del directorio de configuración, y la aplicación no lo envía a ningún sitio. Ocupa como máximo unos 4 MB por carpeta. **Borrar** lo elimina.
 
 ## Verificación
 

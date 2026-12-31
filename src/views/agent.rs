@@ -1,5 +1,6 @@
 //! What the agents may do with the browser panel, and how they do it.
 use super::*;
+use crate::activity::{Event, plain_url};
 use crate::agent::{self, Answer, Request};
 use futures::channel::oneshot;
 use serde_json::Value;
@@ -152,6 +153,24 @@ impl Workspace {
                 ),
         )
     }
+    fn browser_used(&mut self, request: &Request, ok: bool, cx: &mut Context<Self>) {
+        let url = match request.args["url"].as_str() {
+            Some(url) => browser::address(url).unwrap_or_default(),
+            None => self.page_url().unwrap_or_default(),
+        };
+        let profile = request
+            .session
+            .and_then(|id| self.layout.profiles.get(id as usize));
+        let agent = usage::agent(&request.client)
+            .or_else(|| usage::agent(profile?))
+            .unwrap_or("Agente");
+        let event = Event {
+            detail: plain_url(&url),
+            ok: Some(ok),
+            ..Event::new(agent, &*request.tool)
+        };
+        self.record(event, request.session, cx);
+    }
     pub fn serve_agents(
         &mut self,
         mut requests: futures::channel::mpsc::UnboundedReceiver<Request>,
@@ -163,6 +182,7 @@ impl Workspace {
             // One at a time: two agents share a single page.
             while let Some(request) = requests.next().await {
                 let answer = serve(&this, &request, cx).await;
+                let _ = this.update(cx, |s, cx| s.browser_used(&request, answer.is_ok(), cx));
                 let _ = request.reply.send(answer);
             }
         })

@@ -8,6 +8,7 @@ pub enum Panel {
     Editor,
     Browser,
     Git,
+    Activity,
     Term(u32),
 }
 use Panel::*;
@@ -37,6 +38,9 @@ pub struct Layout {
     /// Los agentes de la carpeta pueden usar el navegador.
     #[serde(default)]
     pub agent_browser: bool,
+    /// Se guarda la actividad de los agentes de la carpeta.
+    #[serde(default)]
+    pub activity: bool,
 }
 impl Default for Layout {
     fn default() -> Self {
@@ -49,7 +53,7 @@ impl Default for Layout {
                     false,
                     0.59,
                     Node::tabs(vec![Term(0), Editor]),
-                    Node::tabs(vec![Browser, Git]),
+                    Node::tabs(vec![Browser, Git, Activity]),
                 ),
             ),
             hidden: BTreeSet::new(),
@@ -57,10 +61,23 @@ impl Default for Layout {
             url: String::new(),
             repo: None,
             agent_browser: false,
+            activity: false,
         }
     }
 }
 impl Layout {
+    /// Adds the panels that did not exist when the layout was saved, next to Git.
+    pub fn complete(mut self) -> Self {
+        if self.tree.group(Activity).is_none()
+            && let Some(Node::Tabs { items, .. }) = self.tree.group(Git)
+        {
+            items.push(Activity);
+            if self.hidden.contains(&Git) {
+                self.hidden.insert(Activity);
+            }
+        }
+        self
+    }
     /// Kind of session and its position among the open ones of that kind.
     pub fn session_name(&self, id: u32) -> String {
         // A damaged layout may mention a session that no longer exists.
@@ -300,12 +317,29 @@ mod tests {
         assert_eq!(layout.session_name(9), "Sesión");
     }
     #[test]
+    fn older_layouts_gain_the_new_panel_without_moving() {
+        let mut old = Layout::default();
+        old.tree.remove(Activity);
+        old.tree.activate(Git);
+        old.hidden.insert(Git);
+        let mut value = serde_json::to_value(&old).unwrap();
+        value.as_object_mut().unwrap().remove("activity");
+        let old: Layout = serde_json::from_value(value).unwrap();
+        let mut new = old.complete().complete();
+        assert!(!new.activity && new.hidden.contains(&Activity));
+        let Some(Node::Tabs { items, active }) = new.tree.group(Git) else {
+            panic!()
+        };
+        assert_eq!((&items[..], *active), (&[Browser, Git, Activity][..], Git));
+    }
+    #[test]
     fn move_and_split() {
         let mut tree = Layout::default().tree;
         tree.remove(Files);
         tree.add(Files, Git, Some(true));
         tree.remove(Git);
         tree.remove(Browser);
+        tree.remove(Activity);
         assert!(tree.group(Files).is_some());
         assert!(tree.group(Term(0)).is_some());
     }

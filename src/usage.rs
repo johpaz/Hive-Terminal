@@ -26,6 +26,15 @@ const AGENTS: [(&str, &str); 5] = [
     ("kimi", "Kimi"),
 ];
 
+/// El agente que corresponde al nombre de un programa o de un cliente MCP.
+pub fn agent(name: &str) -> Option<&'static str> {
+    let name = name.to_lowercase();
+    AGENTS
+        .iter()
+        .find(|(command, _)| name.contains(command))
+        .map(|(_, label)| *label)
+}
+
 #[derive(Clone, Debug)]
 pub struct Usage {
     name: &'static str,
@@ -68,6 +77,16 @@ struct Process {
     ticks: u64,
     start: u64,
 }
+/// Un agente en marcha; no incluye los que abre otro agente.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Running {
+    pub pid: u32,
+    /// Con el PID distingue dos procesos que recibieron el mismo número.
+    pub start: u64,
+    pub name: &'static str,
+    /// PID del primer proceso de su sesión.
+    pub session: u32,
+}
 /// Sesiones abiertas desde la aplicación, por el PID de su primer proceso.
 #[derive(Default, PartialEq)]
 pub struct Sessions {
@@ -75,6 +94,7 @@ pub struct Sessions {
     pub agents: BTreeSet<u32>,
     /// Tienen un agente u otro programa en marcha, y no solo la shell.
     pub busy: BTreeSet<u32>,
+    pub running: Vec<Running>,
 }
 struct Owned {
     process: Process,
@@ -111,6 +131,14 @@ fn assign(all: Vec<Process>, own: u32) -> (Vec<Owned>, Sessions) {
                 .iter()
                 .find(|(command, _)| *command == process.name)
                 .map(|(_, label)| *label);
+            if let (None, Some(name)) = (inside, agent) {
+                sessions.running.push(Running {
+                    pid: process.pid,
+                    start: process.start,
+                    name,
+                    session: session.unwrap_or(process.pid),
+                });
+            }
             let agent = inside.or(agent);
             if agent.is_some() {
                 sessions.agents.insert(session.unwrap_or(process.pid));
@@ -216,6 +244,13 @@ mod tests {
         let (found, sessions) = assign(all, 2);
         assert_eq!(sessions.agents, [4, 8].into());
         assert_eq!(sessions.busy, [4, 8, 14].into());
+        let mut running: Vec<_> = sessions
+            .running
+            .iter()
+            .map(|r| (r.pid, r.name, r.session))
+            .collect();
+        running.sort();
+        assert_eq!(running, [(5, "Claude", 4), (8, "Codex", 8)]);
         let mut found: Vec<_> = found
             .iter()
             .map(|o| (o.process.pid, o.owner, o.main))

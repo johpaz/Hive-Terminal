@@ -1,5 +1,6 @@
 // Sin consola detrás de la ventana en Windows.
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
+mod activity;
 mod agent;
 mod browser;
 mod editor;
@@ -75,6 +76,7 @@ struct Workspace {
     /// Conexión de los agentes con el navegador; `None` si no se pudo crear.
     agent: Option<agent::Host>,
     access: views::Access,
+    activity: views::Activity,
     /// Repositorio activo: puede ser la carpeta abierta, una superior o una interior.
     repo: PathBuf,
     repos: Vec<git::Repo>,
@@ -129,10 +131,12 @@ impl Workspace {
         use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
         let id = BuildHasherDefault::<DefaultHasher>::default().hash_one(&root);
         let config = dir.join(format!("{id:x}.json"));
+        let history = dir.join("activity").join(format!("{id:x}.jsonl"));
         let layout: Layout = fs::read(&config)
             .ok()
-            .and_then(|v| serde_json::from_slice(&v).ok())
-            .unwrap_or_default();
+            .and_then(|v| serde_json::from_slice::<Layout>(&v).ok())
+            .unwrap_or_default()
+            .complete();
         let repo = layout
             .repo
             .clone()
@@ -189,6 +193,7 @@ impl Workspace {
             web_error: String::new(),
             agent: None,
             access: Default::default(),
+            activity: views::Activity::open(history),
             repo,
             repos: Default::default(),
             scanning: false,
@@ -216,9 +221,10 @@ impl Workspace {
             last_term: 0,
         };
         match agent::Host::new() {
-            Ok((host, requests)) => {
+            Ok((host, requests, events)) => {
                 s.agent = Some(host);
                 s.serve_agents(requests, w, cx);
+                s.receive_events(events, cx);
             }
             Err(e) => s.status = format!("Los agentes no podrán usar el navegador: {e}"),
         }
@@ -322,7 +328,7 @@ impl Workspace {
             return;
         };
         let (args, env) = match &self.agent {
-            Some(host) => agent::connect(args, &host.socket),
+            Some(host) => agent::connect(args, &host.socket, id, self.layout.activity),
             None => (args.clone(), Vec::new()),
         };
         match Session::open(&self.root, &args, &env, cx) {
@@ -438,6 +444,7 @@ impl Workspace {
         }
         self.web.take();
         self.web_visible = false;
+        self.agents_finished();
         self.save_layout();
     }
     /// Frees the memory of a page that has been hidden for a while.
@@ -957,7 +964,13 @@ fn main() {
         let socket = std::env::args_os()
             .nth(2)
             .or_else(|| std::env::var_os(agent::SOCKET));
-        return agent::bridge(socket.map(PathBuf::from));
+        return agent::bridge(socket.map(PathBuf::from), agent::session_argument(3));
+    }
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--event")
+    {
+        return agent::report();
     }
     let folder = std::env::args_os().nth(1).map(|arg| {
         let folder = platform::canonical(arg).expect("Carpeta inválida");

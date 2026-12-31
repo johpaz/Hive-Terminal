@@ -106,7 +106,10 @@ impl Projects {
         }
         for tab in &self.tabs {
             if let Some(workspace) = &tab.workspace {
-                workspace.update(cx, |s, _| s.release_browser());
+                workspace.update(cx, |s, cx| {
+                    s.release_browser();
+                    s.agents_running(&self.sessions.running, cx);
+                });
             }
         }
         if changed {
