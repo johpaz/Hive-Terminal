@@ -41,7 +41,28 @@ impl Deref for Page {
 impl Drop for Page {
     fn drop(&mut self) {
         self.view.webview().terminate_web_process();
+        let _ = detach(&self.view);
     }
+}
+/// Moves the page out of its window. GPUI may destroy that window, with the page
+/// inside it, before GTK closes the page, and GTK ends the whole app when a window
+/// it still uses is gone.
+fn detach(view: &WebView) -> anyhow::Result<()> {
+    use gtk::prelude::*;
+    let Some(window) = view.webview().toplevel().and_then(|top| top.window()) else {
+        return Ok(());
+    };
+    // GTK's pending requests go first; these use another connection.
+    window.display().sync();
+    let Ok(window) = window.downcast::<gdkx11::X11Window>() else {
+        return Ok(());
+    };
+    let id = window.xid() as u32;
+    let (conn, screen) = x11rb::connect(None)?;
+    conn.unmap_window(id)?;
+    conn.reparent_window(id, conn.setup().roots[screen].root, 0, 0)?
+        .check()?;
+    Ok(())
 }
 
 // GPUI 0.2.2 leaves X11Window::window_handle unimplemented. Resolve our

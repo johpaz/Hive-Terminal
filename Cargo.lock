@@ -7104,6 +7104,7 @@ dependencies = [
  "dunce",
  "embed-resource",
  "futures",
+ "gdkx11",
  "gpui",
  "gpui-component",
  "gpui-component-assets",
