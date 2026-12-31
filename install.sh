@@ -23,7 +23,7 @@ Icon=$app_id
 StartupWMClass=$app_id
 Terminal=false
 Categories=Development;IDE;
-Keywords=terminal;GPUI;Claude;Codex;HiveCode;OpenCode;Kimi;Git;
+Keywords=terminal;GPUI;Claude;Codex;HiveCode;OpenCode;Kimi;Antigravity;Git;
 DESKTOP
 desktop-file-validate "$stage/$app_id.desktop"
 

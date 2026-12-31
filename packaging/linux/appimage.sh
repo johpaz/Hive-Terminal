@@ -52,7 +52,7 @@ Icon=$APP_ID
 StartupWMClass=$APP_ID
 Terminal=false
 Categories=Development;IDE;
-Keywords=terminal;GPUI;Claude;Codex;HiveCode;OpenCode;Kimi;Git;
+Keywords=terminal;GPUI;Claude;Codex;HiveCode;OpenCode;Kimi;Antigravity;Git;
 DESKTOP
 cat > "$APPDIR/AppRun" <<'RUN'
 #!/bin/sh

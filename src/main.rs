@@ -120,6 +120,7 @@ impl Workspace {
             ("HiveCode", "hivecode"),
             ("OpenCode", "opencode"),
             ("Kimi", "kimi"),
+            ("Antigravity", "agy"),
         ] {
             agents.insert(name.into(), vec![cmd.into()]);
         }

@@ -84,7 +84,7 @@ Para añadir botones crea `profiles.json` en ese directorio con un mapa de nombr
 
 Las sugerencias de commit usan `curl` y, por defecto, `qwen3.5:4b` en Ollama (`ollama pull qwen3.5:4b`). Para usar otro modelo o `llama-server`, crea `ai.json` en ese directorio con la URL base compatible con OpenAI. Por ejemplo, `{"url":"http://127.0.0.1:8080/v1","model":"gemma"}`. El diff se envía a esa URL. Con un servidor remoto o un modelo `:cloud` de Ollama, el código sale de tu equipo.
 
-Claude, Codex y OpenCode reciben el navegador al iniciarlos con su botón, solo para esa sesión y sin cambiar su configuración. Para otros agentes, o para los que escribas en una shell, registra un servidor MCP con el comando `terminal-gpui --mcp`. Funciona solo dentro de la aplicación: usa la variable `TERMINAL_GPUI_SOCKET`, que señala un socket privado de la carpeta.
+Claude, Codex y OpenCode reciben el navegador al iniciarlos con su botón, solo para esa sesión y sin cambiar su configuración. Para otros agentes, o para los que escribas en una shell, registra un servidor MCP con el comando `terminal-gpui --mcp`. En Antigravity, por ejemplo, `agy mcp add navegador terminal-gpui -- --mcp` lo guarda en su configuración global. Funciona solo dentro de la aplicación: usa la variable `TERMINAL_GPUI_SOCKET`, que señala un socket privado de la carpeta.
 
 ## Actividad de los agentes
 
@@ -93,13 +93,17 @@ Claude, Codex y OpenCode reciben el navegador al iniciarlos con su botón, solo 
 | Claude, con su botón | Sí | Sí | Sí |
 | Codex, con su botón | Sí | Sí | Sí en Linux y macOS, sin indicar si fallaron |
 | OpenCode, con su botón | Sí | Sí | No |
-| HiveCode, Kimi y cualquiera escrito en una shell | Sí | Si registraste el servidor MCP | No |
+| HiveCode, Kimi, Antigravity (`agy`) y cualquiera escrito en una shell | Sí | Si registraste el servidor MCP | No |
 
 El inicio y el fin tienen una precisión de unos dos segundos. Una ejecución más corta puede no aparecer, y la última acción puede faltar si el agente se cierra justo después. Un agente abierto por otro cuenta como parte del primero. Tras activar el registro, reinicia los agentes que ya estaban abiertos para ver sus acciones. Codex pide aprobar el hook de la aplicación la primera vez; hasta entonces no informa de sus acciones. Si tu perfil de Claude ya usa `--settings`, solo se anotan sus sesiones y el navegador.
+
+La aplicación no cambia la configuración de los agentes. Por eso no registra los archivos ni los comandos de los que solo admiten hooks en su configuración, en el proyecto o en un plugin, como Kimi y Antigravity.
 
 Se guardan la hora, el agente, la sesión, la herramienta, su resultado y duración, y un detalle corto: la ruta, la primera línea del comando o la dirección sin parámetros. No se guardan lo que le pides al agente, sus respuestas, el contenido de los archivos ni la salida de los comandos. Si un comando lleva una clave escrita en su primera línea, esa clave queda guardada.
 
 El historial está en `activity`, dentro del directorio de configuración, y la aplicación no lo envía a ningún sitio. Ocupa como máximo unos 4 MB por carpeta. **Borrar** lo elimina.
+
+Las versiones anteriores a este panel no reconocen la distribución que guarda esta: si vuelves a una de ellas, las carpetas se abren con la distribución inicial.
 
 ## Verificación
 

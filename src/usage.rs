@@ -18,12 +18,13 @@ const APP: &str = "Terminal";
 /// Procesos que abre el navegador integrado.
 const WEB_ENGINE: [&str; 2] = ["WebKit", "msedgewebview2"];
 /// Nombre del proceso y etiqueta de cada agente.
-const AGENTS: [(&str, &str); 5] = [
+const AGENTS: [(&str, &str); 6] = [
     ("claude", "Claude"),
     ("codex", "Codex"),
     ("hivecode", "HiveCode"),
     ("opencode", "OpenCode"),
     ("kimi", "Kimi"),
+    ("agy", "Antigravity"),
 ];
 
 /// El agente que corresponde al nombre de un programa o de un cliente MCP.
@@ -31,7 +32,7 @@ pub fn agent(name: &str) -> Option<&'static str> {
     let name = name.to_lowercase();
     AGENTS
         .iter()
-        .find(|(command, _)| name.contains(command))
+        .find(|(command, label)| name.contains(command) || name.contains(&label.to_lowercase()))
         .map(|(_, label)| *label)
 }
 
@@ -267,6 +268,19 @@ mod tests {
                 (8, "Codex", true),
             ]
         );
+    }
+    #[test]
+    fn recognizes_agents_by_program_or_client() {
+        for (name, label) in [
+            ("claude-code", "Claude"),
+            ("codex-mcp-client", "Codex"),
+            ("agy", "Antigravity"),
+            ("Antigravity", "Antigravity"),
+        ] {
+            assert_eq!(agent(name), Some(label));
+        }
+        assert_eq!(agent("Shell"), None);
+        assert_eq!(agent(""), None);
     }
     #[test]
     fn measures_its_own_work() {
