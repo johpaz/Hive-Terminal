@@ -332,6 +332,7 @@ impl Workspace {
             Some(host) => agent::connect(args, &host.socket, id, self.layout.activity),
             None => (args.clone(), Vec::new()),
         };
+        self.activity.opened(id, agent::reports(&args));
         match Session::open(&self.root, &args, &env, cx) {
             Ok(s) => {
                 self.terms.insert(id, cx.new(|_| s));

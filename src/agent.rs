@@ -291,6 +291,8 @@ fn send(socket: &Path, session: Option<u32>, event: &Event) -> std::io::Result<(
 /// Arguments and environment that connect an agent to the browser for this
 /// session only, and with `record` also to its activity. The agents' own
 /// configuration files are left alone.
+/// `record` only matters to Codex, which asks the user to approve its hook.
+/// Claude always reports, and the folder drops what it was not asked to keep.
 pub fn connect(
     argv: &[String],
     socket: &Path,
@@ -322,7 +324,7 @@ pub fn connect(
                     .to_string(),
             ]);
             // Only one is taken, and the user's comes first. These hooks add to theirs.
-            if record && !own {
+            if !own {
                 let hook = json!([{"hooks": [{
                     "type": "command", "command": exe, "async": true,
                     "args": ["--event", "claude", socket, session]
@@ -365,6 +367,14 @@ pub fn connect(
     }
     (argv, env)
 }
+/// Whether an agent opened with these arguments tells the folder what it does.
+pub fn reports(argv: &[String]) -> bool {
+    argv.iter().any(|arg| arg.contains("--event"))
+}
+/// Whether this profile would report once opened with recording on.
+pub fn can_report(argv: &[String]) -> bool {
+    reports(&connect(argv, Path::new(""), 0, true).0)
+}
 
 /// The site a page belongs to, and whether it runs on this computer.
 pub fn site(url: &str) -> Option<(String, bool)> {
@@ -382,7 +392,7 @@ pub fn site(url: &str) -> Option<(String, bool)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Host, connect, respond, send, site, text};
+    use super::{Host, connect, reports, respond, send, site, text};
     use crate::activity::Event;
     use futures::StreamExt;
     use serde_json::json;
@@ -449,7 +459,7 @@ mod tests {
     fn agents_keep_their_own_arguments() {
         let own = ["/bin/claude".to_owned(), "--continue".to_owned()];
         let (argv, _) = connect(&own, Path::new("/run/a.sock"), 2, false);
-        assert_eq!(argv.len(), 4);
+        assert_eq!(argv.len(), 6);
         assert_eq!(argv[..2], own);
         let config: serde_json::Value = serde_json::from_str(&argv[3]).unwrap();
         assert_eq!(config["mcpServers"]["navegador"]["args"][1], "/run/a.sock");
@@ -457,7 +467,7 @@ mod tests {
         assert_eq!((argv.len(), env.len()), (1, 2));
     }
     #[test]
-    fn recording_adds_hooks_for_the_session_only() {
+    fn hooks_are_added_for_the_session_only() {
         let run = |argv: &[&str]| {
             let argv: Vec<_> = argv.iter().map(|a| a.to_string()).collect();
             connect(&argv, Path::new("/run/a.sock"), 2, true)
@@ -479,6 +489,11 @@ mod tests {
         ] {
             assert_eq!(run(own).0.len(), own.len() + 2);
         }
+        // Codex asks to approve its hook, so it only gets one while recording.
+        let codex = ["codex".to_owned()];
+        assert!(!reports(
+            &connect(&codex, Path::new("/run/a.sock"), 2, false).0
+        ));
         #[cfg(unix)]
         {
             let (argv, env) = run(&["codex"]);

@@ -16,6 +16,8 @@ pub struct Activity {
     clearing: bool,
     /// Agentes en marcha, con la sesión en la que se vieron.
     running: BTreeMap<(u32, u64), (&'static str, u32, String)>,
+    /// Sesiones cuyo programa informa de sus acciones.
+    reporting: BTreeSet<u32>,
 }
 impl Activity {
     pub fn open(file: PathBuf) -> Self {
@@ -24,7 +26,32 @@ impl Activity {
             filter: None,
             clearing: false,
             running: BTreeMap::new(),
+            reporting: BTreeSet::new(),
         }
+    }
+    pub fn opened(&mut self, session: u32, reports: bool) {
+        if reports {
+            self.reporting.insert(session);
+        } else {
+            self.reporting.remove(&session);
+        }
+    }
+}
+/// Qué hacer para ver las acciones de un agente que no informa de ellas.
+/// `opened` son los argumentos del perfil de su sesión y `button`, los de su botón.
+fn advice(agent: &str, session: &str, opened: &[String], button: &[String]) -> Option<String> {
+    use crate::agent::can_report;
+    let program = Path::new(opened.first()?).file_name()?.to_str()?;
+    if can_report(opened) {
+        Some(format!(
+            "{session} se abrió antes de activar el registro. Para ver sus acciones, ciérralo y vuelve a abrirlo con su botón."
+        ))
+    } else if crate::usage::agent(program).is_none() && can_report(button) {
+        Some(format!(
+            "{agent} se escribió en {session}. Para ver sus acciones, ciérralo y ábrelo con el botón {agent}."
+        ))
+    } else {
+        None
     }
 }
 /// Compara los agentes en marcha con los de la muestra anterior.
@@ -84,6 +111,9 @@ impl Workspace {
         .unwrap_or_default()
     }
     pub(super) fn record(&mut self, event: Event, session: Option<u32>, cx: &mut Context<Self>) {
+        if !self.layout.activity {
+            return;
+        }
         let session = self.session_label(session);
         self.write_event(Event { session, ..event });
         cx.notify();
@@ -161,13 +191,28 @@ impl Workspace {
     }
     fn toggle_activity(&mut self) {
         self.layout.activity = !self.layout.activity;
-        self.status = match (self.layout.activity, self.activity.running.is_empty()) {
-            (false, _) => "La actividad de los agentes ya no se guarda",
-            (true, true) => "La actividad de los agentes se guarda solo en este equipo",
-            (true, false) => "Reinicia los agentes abiertos para ver también sus acciones",
+        self.status = if self.layout.activity {
+            "La actividad de los agentes se guarda solo en este equipo"
+        } else {
+            "La actividad de los agentes ya no se guarda"
         }
         .into();
         self.save_layout();
+    }
+    /// Avisos de los agentes en marcha que podrían informar y no lo hacen.
+    fn silent_agents(&self) -> BTreeSet<String> {
+        if self.agent.is_none() {
+            return BTreeSet::new();
+        }
+        let running = self.activity.running.values();
+        running
+            .filter(|(_, id, _)| !self.activity.reporting.contains(id))
+            .filter_map(|(agent, id, session)| {
+                let profile = self.layout.profiles.get(*id as usize)?;
+                let button = self.agents.get(*agent)?;
+                advice(agent, session, self.agents.get(profile)?, button)
+            })
+            .collect()
     }
     pub(super) fn activity_view(&self, cx: &mut Context<Self>) -> Div {
         let on = self.layout.activity;
@@ -220,6 +265,11 @@ impl Workspace {
             .min_h_0()
             .overflow_y_scroll()
             .px_2();
+        if on {
+            for notice in self.silent_agents() {
+                list = list.child(div().py_2().text_color(rgb(FAILED)).child(notice));
+            }
+        }
         let now = Local::now();
         let mut last_day = String::new();
         let shown = events
@@ -273,7 +323,7 @@ impl Workspace {
         }
         if events.is_empty() {
             list = list.child(div().py_2().text_color(rgb(MUTED)).child(if on {
-                "Aún no hay actividad."
+                "Aún no hay actividad. Lo que hagan los agentes desde ahora aparecerá aquí."
             } else {
                 "Activa el registro para guardar qué hace cada agente y cuándo. Queda solo en este equipo."
             }));
@@ -288,7 +338,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{changes, day, duration};
+    use super::{advice, changes, day, duration};
     use chrono::{Local, TimeZone};
     use std::collections::BTreeMap;
     #[test]
@@ -298,6 +348,25 @@ mod tests {
         let now = BTreeMap::from([((1, 10), "a"), ((2, 99), "c")]);
         assert_eq!(changes(&before, &now), (vec!["c"], vec!["b"]));
         assert_eq!(changes(&now, &now), (vec![], vec![]));
+    }
+    #[test]
+    fn tells_how_to_see_the_actions_of_a_silent_agent() {
+        let args = |list: &[&str]| list.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        let (shell, claude) = (args(&["/bin/bash"]), args(&["claude"]));
+        let typed = advice("Claude", "Shell 1", &shell, &claude).unwrap();
+        assert!(typed.starts_with("Claude se escribió en Shell 1"));
+        // Opening these again would change nothing.
+        let own = args(&["claude", "--settings", "{}"]);
+        assert_eq!(advice("Claude", "Mi Claude", &own, &claude), None);
+        let kimi = args(&["kimi"]);
+        assert_eq!(advice("Kimi", "Kimi 1", &kimi, &kimi), None);
+        assert_eq!(advice("Kimi", "Shell 1", &shell, &kimi), None);
+        #[cfg(unix)]
+        {
+            let codex = args(&["codex"]);
+            let early = advice("Codex", "Codex 1", &codex, &codex).unwrap();
+            assert!(early.starts_with("Codex 1 se abrió antes"));
+        }
     }
     #[test]
     fn formats_times() {

@@ -95,11 +95,11 @@ Claude, Codex y OpenCode reciben el navegador al iniciarlos con su botón, solo 
 | OpenCode, con su botón | Sí | Sí | No |
 | HiveCode, Kimi, Antigravity (`agy`) y cualquiera escrito en una shell | Sí | Si registraste el servidor MCP | No |
 
-El inicio y el fin tienen una precisión de unos dos segundos. Una ejecución más corta puede no aparecer, y la última acción puede faltar si el agente se cierra justo después. Un agente abierto por otro cuenta como parte del primero. Tras activar el registro, reinicia los agentes que ya estaban abiertos para ver sus acciones. Codex pide aprobar el hook de la aplicación la primera vez; hasta entonces no informa de sus acciones. Si tu perfil de Claude ya usa `--settings`, solo se anotan sus sesiones y el navegador.
+El inicio y el fin tienen una precisión de unos dos segundos. Una ejecución más corta puede no aparecer, y la última acción puede faltar si el agente se cierra justo después. Un agente abierto por otro cuenta como parte del primero. Claude informa desde que activas el registro, aunque ya estuviera abierto. Codex hay que reiniciarlo si lo abriste antes, y el panel te avisa. También avisa si escribiste Claude o Codex en una shell: para ver sus acciones, ábrelo con su botón y usa `/resume` para retomar la conversación. Codex pide aprobar el hook de la aplicación la primera vez; hasta entonces no informa de sus acciones. Si tu perfil de Claude ya usa `--settings`, solo se anotan sus sesiones y el navegador.
 
 La aplicación no cambia la configuración de los agentes. Por eso no registra los archivos ni los comandos de los que solo admiten hooks en su configuración, en el proyecto o en un plugin, como Kimi y Antigravity.
 
-Se guardan la hora, el agente, la sesión, la herramienta, su resultado y duración, y un detalle corto: la ruta, la primera línea del comando o la dirección sin parámetros. No se guardan lo que le pides al agente, sus respuestas, el contenido de los archivos ni la salida de los comandos. Si un comando lleva una clave escrita en su primera línea, esa clave queda guardada.
+Con el registro apagado, Claude sigue informando a la aplicación, que lo descarta sin guardarlo. Con el registro activo se guardan la hora, el agente, la sesión, la herramienta, su resultado y duración, y un detalle corto: la ruta, la primera línea del comando o la dirección sin parámetros. No se guardan lo que le pides al agente, sus respuestas, el contenido de los archivos ni la salida de los comandos. Si un comando lleva una clave escrita en su primera línea, esa clave queda guardada.
 
 El historial está en `activity`, dentro del directorio de configuración, y la aplicación no lo envía a ningún sitio. Ocupa como máximo unos 4 MB por carpeta. **Borrar** lo elimina.
 
